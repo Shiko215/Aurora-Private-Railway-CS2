@@ -18,6 +18,7 @@ namespace Aurora.PrivateRailway
         {
             Active = true;
             updates.UpdateAt<TrialTool>(SystemUpdatePhase.ToolUpdate);
+            updates.UpdateAt<PrivateRailwayConstructionTool>(SystemUpdatePhase.ToolUpdate);
             updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
             updates.UpdateAt<PrivateRailwayGhostPreviewSystem>(SystemUpdatePhase.Rendering);
             updates.UpdateAt<PrivateRailwayReviewUISystem>(SystemUpdatePhase.UIUpdate);

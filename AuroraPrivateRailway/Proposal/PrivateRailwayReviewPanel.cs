@@ -40,12 +40,15 @@ namespace Aurora.PrivateRailway
         private static PrivateRailwayReviewPanel s_Instance;
 
         private bool m_Visible;
-        private Rect m_Window = new Rect(24f, 80f, 460f, 640f);
+        // Right of the Land Office panel (which sits at x=18..442) so the
+        // two IMGUI windows never overlap.
+        private Rect m_Window = new Rect(470f, 80f, 460f, 640f);
         private Vector2 m_Scroll;
         private PrivateRailwayProposal m_Proposal;
         private readonly Dictionary<ReviewCondition, bool> m_Checked =
             new Dictionary<ReviewCondition, bool>();
         private readonly List<string> m_Log = new List<string>();
+        private readonly HashSet<string> m_TerrainAdapted = new HashSet<string>();
 
         public static PrivateRailwayReviewPanel Ensure()
         {
@@ -151,7 +154,15 @@ namespace Aurora.PrivateRailway
             }
 
             GUILayout.Space(6f);
-            GUILayout.Label("Costs (credits, spike formulas):");
+            GUILayout.Label("Alignment vs terrain:");
+            for (int i = 0; i < p.Segments.Count; i++)
+            {
+                ProposalSegment seg = p.Segments[i];
+                GUILayout.Label($"  Seg {i + 1} {seg.Structure}: {seg.TerrainReason}");
+            }
+
+            GUILayout.Space(6f);
+            GUILayout.Label("Costs (credits, terrain-adjusted):");
             GUILayout.Label($"  Civil works {costs.CivilWorks:N0} | stations {costs.Stations:N0} | depot {costs.Depot:N0}");
             GUILayout.Label($"  Land acquisition {costs.LandAcquisition:N0} | clearing compensation {costs.ClearingCompensation:N0}");
             GUILayout.Label($"  Rolling stock {costs.RollingStock:N0} | mitigation {costs.Mitigation:N0}");
@@ -206,11 +217,12 @@ namespace Aurora.PrivateRailway
 
             GUILayout.BeginHorizontal();
             GUI.enabled = consentPasses && !decided;
-            if (GUILayout.Button("Approve"))
+            if (GUILayout.Button("Approve + build"))
             {
                 AddLog(PrivateRailwayReview.Approve(p, conditional: false));
+                StartConstruction(p);
             }
-            if (GUILayout.Button("Approve with conditions"))
+            if (GUILayout.Button("Approve w/ conditions + build"))
             {
                 // Checked-but-not-yet-applied conditions are imposed first,
                 // then the approval is recorded against them.
@@ -221,6 +233,7 @@ namespace Aurora.PrivateRailway
                 }
                 AddLog(PrivateRailwayReview.Approve(p, conditional: true));
                 RefreshGhostIfShowing();
+                StartConstruction(p);
             }
             GUI.enabled = !decided;
             if (GUILayout.Button("Request revision"))
@@ -243,7 +256,9 @@ namespace Aurora.PrivateRailway
 
             GUILayout.Space(6f);
             GUILayout.Label("Review log:");
-            foreach (string line in m_Log)
+            string[] logCopy;
+            lock (m_Log) { logCopy = m_Log.ToArray(); }
+            foreach (string line in logCopy)
             {
                 GUILayout.Label("  " + line);
             }
@@ -273,8 +288,14 @@ namespace Aurora.PrivateRailway
                 m_Log.Add("Ghost system not available yet (load a city first).");
                 return;
             }
+            string key = m_Proposal.Id + ":v" + m_Proposal.Version;
+            if (!m_TerrainAdapted.Contains(key))
+            {
+                m_TerrainAdapted.Add(key);
+                AddLog(ghost.AdaptToTerrain(m_Proposal));
+            }
             ghost.Show(PrivateRailwayReview.ToGhost(m_Proposal));
-            m_Log.Add($"Ghost shown for v{m_Proposal.Version} (north boundary, inward).");
+            lock (m_Log) { m_Log.Add($"Ghost shown for v{m_Proposal.Version} (terrain-adapted)."); }
         }
 
         private void RefreshGhostIfShowing()
@@ -289,7 +310,26 @@ namespace Aurora.PrivateRailway
 
         private void AddLog(List<string> lines)
         {
-            m_Log.AddRange(lines);
+            lock (m_Log) { m_Log.AddRange(lines); }
+        }
+
+        private void StartConstruction(PrivateRailwayProposal p)
+        {
+            if (p.Status != ProposalStatus.Approved)
+            {
+                return;
+            }
+            ShowGhost();
+            PrivateRailwayConstructionTool tool = PrivateRailwayConstructionTool.Instance;
+            if (tool == null)
+            {
+                lock (m_Log) { m_Log.Add("Construction tool not available yet (load a city first)."); }
+                return;
+            }
+            tool.Begin(p, line =>
+            {
+                lock (m_Log) { m_Log.Add(line); }
+            });
         }
     }
 }

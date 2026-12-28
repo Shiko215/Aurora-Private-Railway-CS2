@@ -90,7 +90,10 @@ namespace Aurora.PrivateRailway
 
         private OverlayRenderSystem m_Overlay;
         private TerrainSystem m_Terrain;
+        private WaterSystem m_Water;
         private GhostPreviewData m_Current;
+        private readonly HashSet<int> m_BuiltSegments = new HashSet<int>();
+        private readonly HashSet<int> m_FailedSegments = new HashSet<int>();
 
         public bool IsShowing => m_Current != null;
         public string CurrentProposalId => m_Current?.ProposalId;
@@ -102,6 +105,7 @@ namespace Aurora.PrivateRailway
             Instance = this;
             m_Overlay = World.GetOrCreateSystemManaged<OverlayRenderSystem>();
             m_Terrain = World.GetOrCreateSystemManaged<TerrainSystem>();
+            m_Water = World.GetOrCreateSystemManaged<WaterSystem>();
         }
 
         [Preserve]
@@ -128,6 +132,8 @@ namespace Aurora.PrivateRailway
         public void Show(GhostPreviewData data)
         {
             m_Current = data ?? throw new ArgumentNullException(nameof(data));
+            m_BuiltSegments.Clear();
+            m_FailedSegments.Clear();
             Mod.Log.Info(
                 $"private-railway ghost preview showing proposal {data.ProposalId} v{data.Version} " +
                 $"({data.Segments.Count} segments, {data.Stations.Count} stations)");
@@ -138,7 +144,17 @@ namespace Aurora.PrivateRailway
         {
             bool wasShowing = m_Current != null;
             m_Current = null;
+            m_BuiltSegments.Clear();
+            m_FailedSegments.Clear();
             return wasShowing;
+        }
+
+        /// <summary>Construction progress: built segments fade to a thin
+        /// green line, failed segments stay thick red dashed.</summary>
+        public void MarkSegment(int index, bool built)
+        {
+            if (built) m_BuiltSegments.Add(index);
+            else m_FailedSegments.Add(index);
         }
 
         [Preserve]
@@ -156,21 +172,29 @@ namespace Aurora.PrivateRailway
             // Boundary gateway marker: where the line enters from the metropolis.
             buffer.DrawCircle(Color.white, Ground(ref heightData, data.AnchorX, data.AnchorZ, 1f), 60f);
 
-            foreach (GhostSegment segment in data.Segments)
+            for (int i = 0; i < data.Segments.Count; i++)
             {
+                GhostSegment segment = data.Segments[i];
                 float offset = HeightOffset(segment.Structure);
                 var line = new Line3.Segment(
                     Ground(ref heightData, segment.FromX, segment.FromZ, offset),
                     Ground(ref heightData, segment.ToX, segment.ToZ, offset));
-                Color color = StructureColor(segment.Structure);
-                if (segment.Structure == StructureType.Tunnel
+                if (m_FailedSegments.Contains(i))
+                {
+                    buffer.DrawDashedLine(Color.red, line, 10f, 18f, 10f);
+                }
+                else if (m_BuiltSegments.Contains(i))
+                {
+                    buffer.DrawLine(new Color(0.2f, 1f, 0.4f, 0.35f), line, 2f);
+                }
+                else if (segment.Structure == StructureType.Tunnel
                     || segment.Structure == StructureType.LevelCrossing)
                 {
-                    buffer.DrawDashedLine(color, line, 6f, 24f, 16f);
+                    buffer.DrawDashedLine(StructureColor(segment.Structure), line, 6f, 24f, 16f);
                 }
                 else
                 {
-                    buffer.DrawLine(color, line, 6f);
+                    buffer.DrawLine(StructureColor(segment.Structure), line, 6f);
                 }
             }
 
@@ -234,6 +258,156 @@ namespace Aurora.PrivateRailway
             buffer.DrawLine(color, new Line3.Segment(b, c), 3f);
             buffer.DrawLine(color, new Line3.Segment(c, d), 3f);
             buffer.DrawLine(color, new Line3.Segment(d, a), 3f);
+        }
+
+
+        /// <summary>
+        /// Terrain-aware routing pass, run when a proposal is first shown
+        /// in a city: sample height/water/slope along the alignment and
+        /// adapt it instead of drawing fixed-coordinate straight lines
+        /// through lakes. Stations move to nearby dry, flatter sites;
+        /// the depot moves to a large flat dry area; each segment's
+        /// structure is chosen from sampled terrain (water -> bridge,
+        /// steep/undulating -> elevated, big ridge -> tunnel, flat ->
+        /// surface) with a human-readable reason and a cost factor.
+        /// This is sampling + local correction, not full pathfinding:
+        /// the corridor still runs boundary -> terminus through the
+        /// station sequence, it just stops ignoring the ground.
+        /// </summary>
+        public List<string> AdaptToTerrain(PrivateRailwayProposal proposal)
+        {
+            var log = new List<string>();
+            TerrainHeightData heights = m_Terrain.GetHeightData(true);
+            WaterSurfaceData<SurfaceWater> water = m_Water.GetSurfaceData(out JobHandle dep);
+            dep.Complete();
+
+            // Stations: search a local grid for dry + flat, preferring near.
+            foreach (ProposalStation st in proposal.Stations)
+            {
+                float bestScore = SiteScore(ref heights, ref water, st.X, st.Z, 80f);
+                float bestX = st.X, bestZ = st.Z;
+                for (float dx = -300f; dx <= 300f; dx += 100f)
+                for (float dz = -300f; dz <= 300f; dz += 100f)
+                {
+                    if (dx == 0f && dz == 0f) continue;
+                    float score = SiteScore(ref heights, ref water, st.X + dx, st.Z + dz, 80f)
+                        + (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
+                    if (score < bestScore) { bestScore = score; bestX = st.X + dx; bestZ = st.Z + dz; }
+                }
+                if (bestX != st.X || bestZ != st.Z)
+                {
+                    log.Add("Terrain: " + st.Name + " moved " +
+                        Math.Sqrt((bestX-st.X)*(bestX-st.X) + (bestZ-st.Z)*(bestZ-st.Z)).ToString("F0") +
+                        " m to drier/flatter ground.");
+                    st.X = bestX; st.Z = bestZ;
+                }
+            }
+
+            // Depot: needs a big flat dry pad.
+            {
+                float bestScore = SiteScore(ref heights, ref water, proposal.DepotX, proposal.DepotZ, 160f);
+                float bestX = proposal.DepotX, bestZ = proposal.DepotZ;
+                for (float dx = -400f; dx <= 400f; dx += 100f)
+                for (float dz = -400f; dz <= 400f; dz += 100f)
+                {
+                    float score = SiteScore(ref heights, ref water, proposal.DepotX + dx, proposal.DepotZ + dz, 160f)
+                        + (float)Math.Sqrt(dx * dx + dz * dz) * 0.02f;
+                    if (score < bestScore) { bestScore = score; bestX = proposal.DepotX + dx; bestZ = proposal.DepotZ + dz; }
+                }
+                if (bestX != proposal.DepotX || bestZ != proposal.DepotZ)
+                {
+                    log.Add("Terrain: depot moved to a flatter dry site.");
+                    proposal.DepotX = bestX; proposal.DepotZ = bestZ;
+                }
+            }
+
+            // Rebuild segment geometry from anchor + stations, then choose
+            // structure per segment from sampled terrain.
+            float prevX = proposal.AnchorX, prevZ = proposal.AnchorZ, distance = 0f;
+            for (int i = 0; i < proposal.Segments.Count && i < proposal.Stations.Count; i++)
+            {
+                ProposalSegment seg = proposal.Segments[i];
+                ProposalStation st = proposal.Stations[i];
+                seg.FromX = prevX; seg.FromZ = prevZ; seg.ToX = st.X; seg.ToZ = st.Z;
+                float dx = st.X - prevX, dz = st.Z - prevZ;
+                seg.LengthMeters = (float)Math.Sqrt(dx * dx + dz * dz);
+                distance += seg.LengthMeters;
+                st.DistanceFromBoundaryMeters = distance;
+                ChooseStructure(ref heights, ref water, seg);
+                log.Add("Terrain: segment " + (i + 1) + " " + seg.Structure +
+                    " - " + seg.TerrainReason + " (cost x" +
+                    seg.TerrainCostFactor.ToString("F2") + ").");
+                prevX = st.X; prevZ = st.Z;
+            }
+            return log;
+        }
+
+        /// <summary>Lower is better: water dominates, then height variance.</summary>
+        private static float SiteScore(ref TerrainHeightData heights,
+            ref WaterSurfaceData<SurfaceWater> water, float x, float z, float radius)
+        {
+            float score = 0f;
+            float minH = float.MaxValue, maxH = float.MinValue;
+            for (int ix = -1; ix <= 1; ix++)
+            for (int iz = -1; iz <= 1; iz++)
+            {
+                var p = new float3(x + ix * radius, 0f, z + iz * radius);
+                float depth = WaterUtils.SampleDepth(ref water, p);
+                if (depth > 0.05f) score += 1000f + depth * 100f;
+                float h = TerrainUtils.SampleHeight(ref heights, p);
+                minH = Math.Min(minH, h); maxH = Math.Max(maxH, h);
+            }
+            return score + (maxH - minH) * 2f;
+        }
+
+        private static void ChooseStructure(ref TerrainHeightData heights,
+            ref WaterSurfaceData<SurfaceWater> water, ProposalSegment seg)
+        {
+            const int samples = 16;
+            int wet = 0;
+            float minH = float.MaxValue, maxH = float.MinValue, maxSlope = 0f, prevH = 0f;
+            float step = seg.LengthMeters / samples;
+            for (int i = 0; i <= samples; i++)
+            {
+                float t = (float)i / samples;
+                var p = new float3(math.lerp(seg.FromX, seg.ToX, t), 0f,
+                                   math.lerp(seg.FromZ, seg.ToZ, t));
+                if (WaterUtils.SampleDepth(ref water, p) > 0.05f) wet++;
+                float h = TerrainUtils.SampleHeight(ref heights, p);
+                minH = Math.Min(minH, h); maxH = Math.Max(maxH, h);
+                if (i > 0 && step > 0f) maxSlope = Math.Max(maxSlope, Math.Abs(h - prevH) / step);
+                prevH = h;
+            }
+            float wetRatio = (float)wet / (samples + 1);
+            float range = maxH - minH;
+            if (wetRatio >= 0.1f)
+            {
+                seg.Structure = StructureType.Bridge;
+                seg.TerrainReason = "water crossing (" + wetRatio.ToString("P0") +
+                    " of alignment wet) -> bridge";
+                seg.TerrainCostFactor = 1.0 + wetRatio;
+            }
+            else if (range > 60f)
+            {
+                seg.Structure = StructureType.Tunnel;
+                seg.TerrainReason = "ridge, height range " + range.ToString("F0") +
+                    " m -> tunnel (construction skips tunnels for now)";
+                seg.TerrainCostFactor = 1.5;
+            }
+            else if (maxSlope > 0.04f || range > 25f)
+            {
+                seg.Structure = StructureType.Elevated;
+                seg.TerrainReason = "slope up to " + maxSlope.ToString("P1") +
+                    ", height range " + range.ToString("F0") + " m -> elevated";
+                seg.TerrainCostFactor = 1.0 + Math.Min(0.8, range / 60.0);
+            }
+            else
+            {
+                seg.Structure = StructureType.Surface;
+                seg.TerrainReason = "flat dry ground, slope " + maxSlope.ToString("P1") +
+                    " -> surface";
+                seg.TerrainCostFactor = 1.0;
+            }
         }
 
         private static float HeightOffset(StructureType structure)

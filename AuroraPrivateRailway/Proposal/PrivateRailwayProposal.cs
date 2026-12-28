@@ -53,6 +53,11 @@ namespace Aurora.PrivateRailway
         public float ToZ;
         public float LengthMeters;
         public StructureType Structure;
+        /// <summary>Why this structure was chosen for the terrain (set by
+        /// terrain adaptation when the proposal is shown in a city).</summary>
+        public string TerrainReason = "not yet terrain-checked";
+        /// <summary>Civil-works cost multiplier from terrain difficulty.</summary>
+        public double TerrainCostFactor = 1.0;
     }
 
     public sealed class ProposalBuilding

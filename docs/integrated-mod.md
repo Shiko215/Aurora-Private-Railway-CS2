@@ -60,3 +60,43 @@ Tests: `dotnet run --project AuroraPrivateRailway.Tests` (hearing model).
   input, ghost overlay appearance/y-offset, tender → Review plan flow,
   and coexistence with the 0.0.6 save ledger (schema unchanged, version
   bumped to 0.1.0).
+
+## Construction on approval (0.1.0+)
+
+Approving a proposal (Approve + build / Approve w/ conditions + build)
+starts real construction through the game's native
+definition/validation/apply pipeline, one piece at a time, with
+progress in the review log (`Build [n/total] ... OK/FAILED`):
+
+- **Track**: real vanilla train track (Double/Twoway), split into
+  ≤200 m chunks joined node-to-node. Elevated/bridge segments build at
+  +12 m; surface chunks crossing water are raised to a +12 m bridge;
+  tunnel segments are skipped and stay purple ghost (no tunnel boring).
+- **Stations / depot**: real vanilla buildings if an unlocked
+  train-station / train-depot prefab exists and native validation
+  passes; otherwise they remain ghost markers and the log says so.
+  Station/depot sites in water are shifted up to 512 m to dry land.
+- **Failure isolation**: a piece blocked by game validation is logged,
+  its segment stays thick red dashed on the ghost, and construction
+  continues with the next piece. Built segments fade to thin green.
+- Costs were rescaled to the Land Office economy (offers ~100k,
+  company cash ~3M; a full line totals ~1M credits). The review window
+  moved right of the Land Office panel to stop IMGUI overlap.
+
+Not yet verified in game: chunk joining, elevated pillars, station/
+depot placement acceptance, and cost charged by the game on apply.
+Use a test save; construction changes the city and may cost money.
+
+### Terrain-aware routing
+
+Proposals are no longer fixed-coordinate straight lines. When a
+proposal is first shown in a city, a terrain pass samples height,
+water depth and slope: stations shift within 300 m to dry/flatter
+sites, the depot shifts within 400 m to a large flat dry pad, and
+each segment's structure is chosen from the ground (water crossing
+-> bridge, slope >4% or height range >25 m -> elevated, ridge
+>60 m -> tunnel, flat dry -> surface), with the reason shown in the
+panel ("Alignment vs terrain") and a terrain cost factor in the
+civil-works split. This is sampling + local correction along the
+boundary->terminus corridor, not full pathfinding: it will not
+invent a wholly different corridor around a mountain range.

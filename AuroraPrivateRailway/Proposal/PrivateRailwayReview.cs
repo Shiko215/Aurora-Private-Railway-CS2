@@ -68,23 +68,23 @@ namespace Aurora.PrivateRailway
             var costs = new ProposalCosts();
             foreach (ProposalSegment s in p.Segments)
             {
-                costs.CivilWorks += (long)(s.LengthMeters / 1000.0 * CostPerKm(s.Structure));
+                costs.CivilWorks += (long)(s.LengthMeters / 1000.0 * CostPerKm(s.Structure) * s.TerrainCostFactor);
             }
             foreach (ProposalStation st in p.Stations)
             {
-                costs.Stations += 900_000_000L + (st.Entrances - 1) * 180_000_000L;
+                costs.Stations += 90_000L + (st.Entrances - 1) * 18_000L;
             }
-            costs.Depot = (long)(p.DepotAreaSquareMeters * 4_500);
+            costs.Depot = (long)(p.DepotAreaSquareMeters * 1.5);
             int parcelsToBuy = Math.Max(0, p.Land.ParcelsTotal - p.Land.ParcelsSecured);
-            costs.LandAcquisition = parcelsToBuy * 42_000_000L;
+            costs.LandAcquisition = parcelsToBuy * 4_200L;
             // Buying title is not buying vacant possession: clearing occupied
             // parcels costs extra (relocation, business loss, holdout premium).
-            costs.ClearingCompensation = parcelsToBuy * 26_000_000L;
-            costs.RollingStock = 6L * 480_000_000L;
-            if (p.DepotNoiseMitigation) costs.Mitigation += 240_000_000L;
+            costs.ClearingCompensation = parcelsToBuy * 2_600L;
+            costs.RollingStock = 6L * 48_000L;
+            if (p.DepotNoiseMitigation) costs.Mitigation += 24_000L;
             if (p.AppliedConditions.Contains(ReviewCondition.StationShift))
             {
-                costs.Mitigation += 150_000_000L;
+                costs.Mitigation += 15_000L;
             }
             return costs;
         }
@@ -93,11 +93,11 @@ namespace Aurora.PrivateRailway
         {
             switch (structure)
             {
-                case StructureType.Elevated: return 42_000_000L;
-                case StructureType.Bridge: return 65_000_000L;
-                case StructureType.Tunnel: return 95_000_000L;
-                case StructureType.LevelCrossing: return 16_000_000L;
-                default: return 18_000_000L;
+                case StructureType.Elevated: return 42_000L;
+                case StructureType.Bridge: return 65_000L;
+                case StructureType.Tunnel: return 95_000L;
+                case StructureType.LevelCrossing: return 16_000L;
+                default: return 18_000L;
             }
         }
 
@@ -308,8 +308,8 @@ namespace Aurora.PrivateRailway
             p.Status = ProposalStatus.Approved;
             diff.Add(conditional && p.AppliedConditions.Count > 0
                 ? $"Approved with {p.AppliedConditions.Count} condition(s) at version {p.Version}. " +
-                  "Construction is NOT implemented in this spike."
-                : $"Approved at version {p.Version}. Construction is NOT implemented in this spike.");
+                  "Construction starts now; watch the build log below."
+                : $"Approved at version {p.Version}. Construction starts now; watch the build log below.");
             return diff;
         }
 
