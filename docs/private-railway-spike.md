@@ -1,9 +1,25 @@
 # Private Railway Proposal — technical spike
 
 Branch: `feature/private-railway-preview-spike`
-Status: **spike / proof of the domain loop only.** Nothing here renders in-game
-or constructs anything yet. All numbers and formulas are transparent spike
-illustrations, not balance decisions.
+Status: **spike.** Offline domain loop plus an in-game ghost-preview overlay
+(compile-unverified, see below). Nothing constructs anything yet. All numbers
+and formulas are transparent spike illustrations, not balance decisions.
+
+> **Two lines of work exist — read this first.** On 2026-12-28 the user
+> showed a screenshot of a local build, **AURORA / PRIVATE RAILWAY 0.0.6**,
+> already running in CS2 (game 1.7.0f1) with a LAND OFFICE panel: parcel
+> selection at the crosshair (128 m × 128 m plots), a sold parcel with
+> proceeds, tender offers from three companies (station+housing,
+> station+retail, depot+industry), offer review/decline, and a yellow ghost
+> quadrilateral outlining the parcel on the map. That local build is AHEAD
+> of this repo: it has real parcel selection, tenders and in-game ghost
+> outlines, none of which exist here yet. This repo spike is the offline
+> domain layer (proposal generator/review/consent) plus a route/station/
+> depot ghost overlay waiting to be compile-verified and aligned with the
+> local build. **Next step before more features: sync the user's local 0.0.6
+> source into this repo** so the two lines merge instead of diverging. The
+> user's Windows machine already has the toolchain (Unity Editor
+> 2022.3.62f2, .NET SDK 9.0.321, Node 22.21.0, Visual Studio detected).
 
 ## Concept (from the design draft)
 
@@ -43,6 +59,10 @@ existing tool behaviour.
 | Proposal model, generator, review actions, consent check | `mcp-server/src/private-railway.ts` | No — pure TypeScript |
 | MCP tools `cs2_private_railway_preview` / `cs2_private_railway_review` | `mcp-server/src/index.ts` | No — offline, in-memory store, never calls the bridge |
 | Mirrored C# pure model + rules | `CS2MCP.Bridge/PrivateRailwayProposal.cs` | No Game/Unity references; compiles with the bridge on a machine that has CS2 |
+| Ghost payload builder + validation | `mcp-server/src/private-railway.ts` (`buildGhostPayload`) | No — pure TypeScript |
+| MCP tools `cs2_private_railway_ghost_show` / `_ghost_clear` | `mcp-server/src/index.ts` | POSTs geometry to the bridge; clear error if unreachable |
+| Ghost overlay system | `CS2MCP.Bridge/PrivateRailwayGhostPreviewSystem.cs` | Yes — `Game.Rendering.OverlayRenderSystem`, registered at `SystemUpdatePhase.Rendering` |
+| Ghost endpoints `/private-railway/ghost/show|clear` | `CS2MCP.Bridge/RequestHandlers.PrivateRailway.cs` | Yes — validates JSON payload, hands geometry to the overlay system |
 | Tests | `mcp-server/test/private-railway.test.mjs` | No |
 
 ## What is implemented
@@ -91,11 +111,62 @@ C# bridge build (requires a local Cities: Skylines II install):
 dotnet build CS2MCP.Bridge\CS2MCP.Bridge.csproj
 ```
 
+## Ghost preview (this spike)
+
+`cs2_private_railway_ghost_show` sends the proposal geometry to the bridge,
+which redraws it every frame as overlay primitives — no entities are
+created, no definitions applied, nothing written to the save; clearing (or
+loading another save) removes it completely.
+
+- Route segments coloured by structure: surface green, elevated yellow,
+  tunnel purple dashed, bridge blue, level-crossing red dashed.
+- Stations as cyan footprint boxes with an entrance circle each; depot as an
+  orange square sized by area (green edge when noise mitigation applies);
+  station buildings as magenta footprint boxes; white circle at the boundary
+  gateway.
+- Coordinates are proposal x/z in world metres; y is sampled from terrain
+  (`TerrainUtils.SampleHeight`, as in `RequestHandlers.Build.cs`) plus a
+  per-structure offset (elevated/bridge +12 m, tunnel −12 m).
+- Rendering API: `Game.Rendering.OverlayRenderSystem.GetBuffer(out
+  JobHandle)`, `Buffer.DrawLine/DrawDashedLine/DrawCircle`,
+  `AddBufferWriter` — the game's own overlay mechanism (area borders,
+  building lots). This repo had no prior overlay usage; names/signatures
+  were verified against the public modding guide
+  (ps1ke.github.io/Cities-Skylines-2-Modding-Guide, Game/Rendering/
+  OverlayRenderSystem and Game/Rendering/Buffer). Registered at
+  `SystemUpdatePhase.Rendering` so it submits with the game's overlay
+  renderers.
+- **Compile-unverified**: written on a machine with no dotnet and no CS2
+  `Game.dll`. Static checks only (usings against csproj references and
+  existing repo precedent, e.g. `Unity.Jobs` already used by tool systems).
+  Whether overlay lines keep their y offset or are projected flat onto
+  terrain is also unverified in-game.
+
+### Verify on Windows (user machine, toolchain already installed)
+
+```powershell
+git checkout feature/private-railway-preview-spike
+dotnet build CS2MCP.Bridge\CS2MCP.Bridge.csproj
+# post-build target deploys CS2MCP.dll to
+# %LOCALAPPDATA%Low\Colossal Order\Cities Skylines II\Mods\CS2MCP
+# (set CS2_PATH if the game install is not auto-detected)
+cd mcp-server; npm install; npm test
+```
+
+Then: launch CS2, enable the CS2MCP mod, load a city, and via the MCP
+client call `cs2_private_railway_preview`, then
+`cs2_private_railway_ghost_show` with the proposal id. Expect the coloured
+route ghost entering from the map boundary; `cs2_private_railway_ghost_clear`
+removes it. If the build fails on overlay API names, the fix belongs in
+`PrivateRailwayGhostPreviewSystem.cs` only.
+
 ## What is NOT done (honest list)
 
-- **No ghost preview rendering.** The proposal is data only; nothing is drawn
-  on the map. Next step: emit temporary/definition entities or a custom
-  overlay from the proposal geometry.
+- **Not merged with the local 0.0.6 build** (land office, parcel selection,
+  tenders, parcel ghost). Overlap: both draw ghost outlines in-game.
+  Gap here: no parcels, no tenders, no land office UI. Gap there (as far as
+  the screenshot shows): no proposal generator/review loop, no route ghost.
+  Sync the local source into the repo before building more on either line.
 - **No construction after approval.** Approval flips a status flag. Wiring
   approved segments/stations/depot into `BridgeRoadToolSystem` /
   `BridgeTransitToolSystem` segment-by-segment, with failure reporting, is
@@ -111,8 +182,8 @@ dotnet build CS2MCP.Bridge\CS2MCP.Bridge.csproj
 
 ## Suggested next steps
 
-1. In-game spike: render one proposal as ghost geometry (route + station
-   footprints + depot area) and clear it on reject.
+1. Sync the user's local 0.0.6 source into this repo and merge the two
+   lines (land office/tenders/parcels + proposal domain/ghost route).
 2. Approval → construction: apply segments/stations/depot through the
    existing pipelines, report per-segment validation failures back into the
    proposal as a revision request.

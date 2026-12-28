@@ -23,6 +23,10 @@ namespace CS2MCP
             updateSystem.UpdateAt<BridgeAreaToolSystem>(SystemUpdatePhase.ToolUpdate);
             updateSystem.UpdateAt<BridgeGridBuilderSystem>(SystemUpdatePhase.ToolUpdate);
             updateSystem.UpdateAt<BridgeToolWatchdogSystem>(SystemUpdatePhase.ToolUpdate);
+            // Rendering phase: the ghost is per-frame overlay drawing into
+            // OverlayRenderSystem, so it must submit alongside the game's
+            // own overlay renderers, not in ToolUpdate/UIUpdate.
+            updateSystem.UpdateAt<PrivateRailwayGhostPreviewSystem>(SystemUpdatePhase.Rendering);
         }
 
         public void OnDispose()

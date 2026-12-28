@@ -15,6 +15,8 @@ import {
   generateProposal,
   reviewProposal,
   checkConsent,
+  buildGhostPayload,
+  validateGhostPayload,
   type PrivateRailwayProposal,
   type ReviewCondition,
 } from "./private-railway.js";
@@ -31,7 +33,7 @@ function isMutatingPath(path: string): boolean {
     path.startsWith("/build/") ||
     path.startsWith("/sim/") ||
     path.endsWith("/set") ||
-    ["/game/save", "/game/new", "/game/load", "/ui/popups/dismiss", "/city/tiles/buy", "/city/taxes/resource", "/transit/routes/create", "/transit/stops/place", "/transit/lines/create", "/transit/lines/delete"].includes(path)
+    ["/game/save", "/game/new", "/game/load", "/ui/popups/dismiss", "/city/tiles/buy", "/city/taxes/resource", "/transit/routes/create", "/transit/stops/place", "/transit/lines/create", "/transit/lines/delete", "/private-railway/ghost/show", "/private-railway/ghost/clear"].includes(path)
   );
 }
 
@@ -53,6 +55,39 @@ async function bridgeFetch(path: string, timeoutMs: number): Promise<Response> {
 
 async function bridgeJson(path: string, timeoutMs = 12_000): Promise<unknown> {
   const res = await bridgeFetch(path, timeoutMs);
+  const text = await res.text();
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    payload = { raw: text };
+  }
+  if (!res.ok) {
+    const message = (payload as { error?: string })?.error ?? `bridge returned HTTP ${res.status}`;
+    throw new BridgeError(String(message));
+  }
+  return payload;
+}
+
+/** POST a JSON body to the bridge; clear BridgeError when the game is not reachable. */
+async function bridgePostJson(path: string, body: unknown, timeoutMs = 12_000): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(`${BRIDGE_URL}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(BRIDGE_TOKEN ? { "X-CS2MCP-Token": BRIDGE_TOKEN } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    throw new BridgeError(
+      `Cannot reach the CS2 bridge at ${BRIDGE_URL} (${(err as Error).message}). ` +
+        `Make sure Cities: Skylines II is running, a city is loaded, and the CS2MCP mod is enabled.`,
+    );
+  }
   const text = await res.text();
   let payload: unknown;
   try {
@@ -2308,6 +2343,61 @@ server.registerTool(
       const result = reviewProposal(current, action, (conditions ?? []) as ReviewCondition[]);
       privateRailwayProposals.set(proposalId, result.proposal);
       return jsonResult(result);
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+
+server.registerTool(
+  "cs2_private_railway_ghost_show",
+  {
+    title: "Show a private-railway proposal as in-game ghost preview (spike)",
+    description:
+      "Send a generated proposal's geometry to the running game, which draws it every frame as a " +
+      "coloured overlay ghost: route segments by structure type (surface/elevated/tunnel/bridge/" +
+      "level-crossing), station footprints, depot area and station buildings. Nothing is built and " +
+      "nothing is written to the save; clear it with cs2_private_railway_ghost_clear. Requires the " +
+      "game running with a city loaded; fails with a clear error if the bridge is unreachable.",
+    inputSchema: {
+      proposalId: z.string().describe("Proposal id from cs2_private_railway_preview"),
+    },
+  },
+  async ({ proposalId }) => {
+    try {
+      const proposal = privateRailwayProposals.get(proposalId);
+      if (!proposal) {
+        return errorResult(
+          new Error(`unknown proposalId ${proposalId}; generate one with cs2_private_railway_preview first`),
+        );
+      }
+      const payload = buildGhostPayload(proposal);
+      const errors = validateGhostPayload(payload);
+      if (errors.length > 0) {
+        return errorResult(new Error(`invalid ghost payload: ${errors.join("; ")}`));
+      }
+      const result = await bridgePostJson("/private-railway/ghost/show", payload);
+      return jsonResult({ shown: true, proposalId, version: proposal.version, bridge: result });
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.registerTool(
+  "cs2_private_railway_ghost_clear",
+  {
+    title: "Clear the in-game private-railway ghost preview (spike)",
+    description:
+      "Stop drawing the private-railway ghost overlay in the running game. The overlay is per-frame " +
+      "drawing only, so clearing leaves no trace in the city or the save.",
+    inputSchema: {},
+  },
+  async () => {
+    try {
+      const result = await bridgePostJson("/private-railway/ghost/clear", {});
+      return jsonResult({ cleared: true, bridge: result });
     } catch (err) {
       return errorResult(err);
     }

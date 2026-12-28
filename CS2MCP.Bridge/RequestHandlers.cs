@@ -231,6 +231,10 @@ namespace CS2MCP
                             return DeleteDistrict(request);
                         case "/districts/detail":
                             return DistrictDetail(request);
+                        case "/private-railway/ghost/show":
+                            return ShowPrivateRailwayGhost(request);
+                        case "/private-railway/ghost/clear":
+                            return ClearPrivateRailwayGhost(request);
                 default:
                     return BridgeResponse.Error(404,
                         $"unknown endpoint: {request.Path}; available: /ping /state /city/overview /city/demand " +

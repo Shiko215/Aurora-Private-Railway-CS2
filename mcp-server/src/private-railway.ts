@@ -505,3 +505,117 @@ export function reviewProposal(
   );
   return { proposal: next, consent: checkConsent(next.landAcquisition), diffSummary: diff };
 }
+
+/**
+ * Ghost-preview payload: the compact geometry subset of a proposal that the
+ * in-game bridge draws as a per-frame overlay (see
+ * CS2MCP.Bridge/PrivateRailwayGhostPreviewSystem.cs). Coordinates are CS2
+ * world metres (x east, z north); y is sampled from terrain in-game, with a
+ * per-structure height offset applied bridge-side. Buildings carry their
+ * station's position (offset bridge-side) because the domain model only
+ * anchors them to a station, not to an exact parcel yet.
+ */
+export interface GhostPreviewPayload {
+  proposalId: string;
+  version: number;
+  companyName: string;
+  anchor: Vec2;
+  segments: { from: Vec2; to: Vec2; structure: StructureType }[];
+  stations: { id: string; name: string; position: Vec2; entrances: number }[];
+  depot: { position: Vec2; areaSquareMeters: number; noiseMitigation: boolean };
+  buildings: {
+    id: string;
+    kind: ProposalBuilding["kind"];
+    position: Vec2;
+    floors: number;
+    footprintSquareMeters: number;
+  }[];
+}
+
+const STRUCTURE_TYPES: StructureType[] = [
+  "surface",
+  "elevated",
+  "tunnel",
+  "bridge",
+  "level-crossing",
+];
+
+function isFiniteVec2(v: unknown): v is Vec2 {
+  const p = v as Vec2;
+  return !!p && Number.isFinite(p.x) && Number.isFinite(p.z);
+}
+
+export function buildGhostPayload(proposal: PrivateRailwayProposal): GhostPreviewPayload {
+  const stationById = new Map(proposal.stations.map((s) => [s.id, s]));
+  return {
+    proposalId: proposal.id,
+    version: proposal.version,
+    companyName: proposal.company.name,
+    anchor: proposal.boundaryAnchor.position,
+    segments: proposal.segments.map((s) => ({ from: s.from, to: s.to, structure: s.structure })),
+    stations: proposal.stations.map((s) => ({
+      id: s.id,
+      name: s.name,
+      position: s.position,
+      entrances: s.entrances,
+    })),
+    depot: {
+      position: proposal.depot.position,
+      areaSquareMeters: proposal.depot.areaSquareMeters,
+      noiseMitigation: proposal.depot.noiseMitigation,
+    },
+    buildings: proposal.buildings
+      .filter((b) => stationById.has(b.stationId))
+      .map((b) => ({
+        id: b.id,
+        kind: b.kind,
+        position: stationById.get(b.stationId)!.position,
+        floors: b.floors,
+        footprintSquareMeters: b.footprintSquareMeters,
+      })),
+  };
+}
+
+/** Structural validation shared by the MCP tool and its tests. */
+export function validateGhostPayload(payload: unknown): string[] {
+  const errors: string[] = [];
+  const p = payload as GhostPreviewPayload;
+  if (!p || typeof p !== "object") return ["payload must be an object"];
+  if (typeof p.proposalId !== "string" || p.proposalId.length === 0) {
+    errors.push("proposalId is required");
+  }
+  if (!isFiniteVec2(p.anchor)) errors.push("anchor must have finite x/z");
+  if (!Array.isArray(p.segments) || p.segments.length === 0) {
+    errors.push("segments must be a non-empty array");
+  } else {
+    p.segments.forEach((s, i) => {
+      if (!isFiniteVec2(s.from) || !isFiniteVec2(s.to)) {
+        errors.push(`segments[${i}] must have finite from/to`);
+      }
+      if (!STRUCTURE_TYPES.includes(s.structure)) {
+        errors.push(`segments[${i}].structure '${s.structure}' is not a known structure type`);
+      }
+    });
+  }
+  if (!Array.isArray(p.stations) || p.stations.length === 0) {
+    errors.push("stations must be a non-empty array");
+  } else {
+    p.stations.forEach((s, i) => {
+      if (!isFiniteVec2(s.position)) errors.push(`stations[${i}] must have finite position`);
+    });
+  }
+  if (!p.depot || !isFiniteVec2(p.depot.position) || !(p.depot.areaSquareMeters > 0)) {
+    errors.push("depot must have finite position and positive areaSquareMeters");
+  }
+  if (!Array.isArray(p.buildings)) {
+    errors.push("buildings must be an array");
+  } else {
+    p.buildings.forEach((b, i) => {
+      if (!isFiniteVec2(b.position)) errors.push(`buildings[${i}] must have finite position`);
+      if (!(b.footprintSquareMeters > 0)) {
+        errors.push(`buildings[${i}].footprintSquareMeters must be positive`);
+      }
+    });
+  }
+  return errors;
+}

@@ -191,7 +191,9 @@ namespace CS2MCP
                 || path == "/city/tiles/buy"
                 || path == "/transit/stops/place"
                 || path == "/transit/lines/create"
-                || path == "/transit/lines/delete";
+                || path == "/transit/lines/delete"
+                || path == "/private-railway/ghost/show"
+                || path == "/private-railway/ghost/clear";
         }
 
         private static BridgeResponse HandlePing()

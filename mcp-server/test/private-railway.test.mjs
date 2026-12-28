@@ -6,6 +6,8 @@ import {
   checkConsent,
   fareForDistanceMeters,
   MAP_HALF_EXTENT_METERS,
+  buildGhostPayload,
+  validateGhostPayload,
 } from "../dist/private-railway.js";
 
 test("generator is deterministic and enters from the boundary metropolis", () => {
@@ -102,4 +104,31 @@ test("reject leaves status rejected; revision without conditions throws", () => 
   const p = generateProposal({});
   assert.equal(reviewProposal(p, "reject").proposal.status, "rejected");
   assert.throws(() => reviewProposal(p, "request-revision", []), /at least one/);
+});
+
+test("ghost payload carries route, stations, depot and station-anchored buildings", () => {
+  const proposal = generateProposal({ seed: 215, direction: "north", stationCount: 4 });
+  const payload = buildGhostPayload(proposal);
+  assert.equal(payload.proposalId, proposal.id);
+  assert.equal(payload.segments.length, proposal.segments.length);
+  assert.equal(payload.stations.length, 4);
+  assert.deepEqual(payload.anchor, proposal.boundaryAnchor.position);
+  assert.ok(payload.depot.areaSquareMeters > 0);
+  assert.equal(payload.buildings.length, proposal.buildings.length);
+  for (const b of payload.buildings) {
+    assert.ok(Number.isFinite(b.position.x) && Number.isFinite(b.position.z));
+  }
+  assert.deepEqual(validateGhostPayload(payload), []);
+});
+
+test("ghost payload validation rejects bad structure and non-finite coordinates", () => {
+  const payload = buildGhostPayload(generateProposal({}));
+  payload.segments[0].structure = "maglev";
+  payload.stations[0].position = { x: Number.NaN, z: 0 };
+  payload.depot.areaSquareMeters = 0;
+  const errors = validateGhostPayload(payload);
+  assert.ok(errors.some((e) => e.includes("structure")));
+  assert.ok(errors.some((e) => e.includes("stations[0]")));
+  assert.ok(errors.some((e) => e.includes("depot")));
+  assert.deepEqual(validateGhostPayload(null), ["payload must be an object"]);
 });

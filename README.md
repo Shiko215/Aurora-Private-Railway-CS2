@@ -208,16 +208,20 @@ Regression checks: `cd mcp-server && npm test`; from the repository root,
 - Lock states look wrong: unpause briefly once after loading (lock-related endpoints return a `stalenessWarning` until the simulation has ticked).
 - Port conflict: set `CS2MCP_PORT` for the game process and update `CS2_BRIDGE_URL` in `.env` to match.
 
-## Private railway proposal spike (offline)
+## Private railway proposal spike
 
-Two experimental tools run a pure, offline domain layer for a Japanese-style
-private-railway proposal/review loop. They do not contact the bridge and build
-nothing in-game yet; see [docs/private-railway-spike.md](docs/private-railway-spike.md).
+Experimental tools for a Japanese-style private-railway proposal/review loop.
+Preview/review run a pure, offline domain layer; the ghost tools send a
+proposal's geometry to the running game, which draws it as a per-frame
+overlay (nothing built, nothing saved). See
+[docs/private-railway-spike.md](docs/private-railway-spike.md).
 
 | Tool | Description |
 |---|---|
 | `cs2_private_railway_preview` | Generate a deterministic Preview Proposal entering from the map boundary (off-map metropolis): route/structures, stations, depot, buildings, fares, headway, costs, land-acquisition state, stakeholder support |
 | `cs2_private_railway_review` | Approve (blocked below the dual 2/3 consent threshold), reject, or request a revision with preset conditions; returns the next version plus a diff summary |
+| `cs2_private_railway_ghost_show` | Draw a proposal in-game as a coloured overlay ghost (route by structure, stations, depot, buildings); needs the game running with a city loaded |
+| `cs2_private_railway_ghost_clear` | Clear the in-game ghost overlay |
 
 ## Known Limitations / Roadmap
 
