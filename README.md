@@ -208,6 +208,17 @@ Regression checks: `cd mcp-server && npm test`; from the repository root,
 - Lock states look wrong: unpause briefly once after loading (lock-related endpoints return a `stalenessWarning` until the simulation has ticked).
 - Port conflict: set `CS2MCP_PORT` for the game process and update `CS2_BRIDGE_URL` in `.env` to match.
 
+## Private railway proposal spike (offline)
+
+Two experimental tools run a pure, offline domain layer for a Japanese-style
+private-railway proposal/review loop. They do not contact the bridge and build
+nothing in-game yet; see [docs/private-railway-spike.md](docs/private-railway-spike.md).
+
+| Tool | Description |
+|---|---|
+| `cs2_private_railway_preview` | Generate a deterministic Preview Proposal entering from the map boundary (off-map metropolis): route/structures, stations, depot, buildings, fares, headway, costs, land-acquisition state, stakeholder support |
+| `cs2_private_railway_review` | Approve (blocked below the dual 2/3 consent threshold), reject, or request a revision with preset conditions; returns the next version plus a diff summary |
+
 ## Known Limitations / Roadmap
 
 - Terraforming is not implemented yet

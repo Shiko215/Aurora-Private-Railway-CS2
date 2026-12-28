@@ -11,6 +11,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { waitForSimulation } from "./simulation-wait.js";
+import {
+  generateProposal,
+  reviewProposal,
+  checkConsent,
+  type PrivateRailwayProposal,
+  type ReviewCondition,
+} from "./private-railway.js";
 
 const BRIDGE_URL = (process.env.CS2_BRIDGE_URL ?? "http://127.0.0.1:8642").replace(/\/+$/, "");
 const BRIDGE_TOKEN = process.env.CS2MCP_TOKEN?.trim() ?? "";
@@ -2223,6 +2230,88 @@ registerJsonTool(
   "Build tool status",
   "Stages of the headless build tools, the currently active tool and watchdog recovery counts.",
   "/build/tools/status",
+);
+
+/**
+ * Private-railway proposal spike (offline): these two tools run the pure
+ * domain layer in private-railway.ts and keep proposals in memory. They do
+ * NOT contact the bridge, render a ghost preview, or build anything in-game.
+ */
+const privateRailwayProposals = new Map<string, PrivateRailwayProposal>();
+
+server.registerTool(
+  "cs2_private_railway_preview",
+  {
+    title: "Generate a private-railway Preview Proposal (spike, offline)",
+    description:
+      "Generate a deterministic demo Preview Proposal from a private railway company: a line entering " +
+      "from the map boundary (the off-map metropolis) inward, with route segments and structure types, " +
+      "station placement, depot location, buildings, fare table, headway, cost breakdown, land-acquisition " +
+      "state and stakeholder support. Pure offline simulation; nothing is built in-game. " +
+      "Review it with cs2_private_railway_review.",
+    inputSchema: {
+      seed: z.number().int().optional().describe("Deterministic seed (default 215)"),
+      direction: z
+        .enum(["north", "east", "south", "west"])
+        .optional()
+        .describe("Which map boundary the metropolis lies beyond (default north)"),
+      stationCount: z.number().int().min(3).max(6).optional().describe("Stations, 3-6 (default 4)"),
+      companyName: z.string().optional().describe("Private railway company name"),
+    },
+  },
+  async ({ seed, direction, stationCount, companyName }) => {
+    try {
+      const proposal = generateProposal({ seed, direction, stationCount, companyName });
+      privateRailwayProposals.set(proposal.id, proposal);
+      return jsonResult({ proposal, consent: checkConsent(proposal.landAcquisition) });
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
+);
+
+server.registerTool(
+  "cs2_private_railway_review",
+  {
+    title: "Review a private-railway proposal (spike, offline)",
+    description:
+      "Act as chair of the land-stakeholder meeting: approve (blocked unless consenting owners AND " +
+      "consenting land area are each at least 2/3), reject, or request a revision with preset conditions " +
+      "(station-shift, elevated-instead-of-level-crossing, depot-noise-mitigation, fare-cap, " +
+      "add-station-entrance). A revision returns the next proposal version with a diff summary. " +
+      "Offline spike: approval does not construct anything yet.",
+    inputSchema: {
+      proposalId: z.string().describe("Proposal id from cs2_private_railway_preview"),
+      action: z.enum(["approve", "reject", "request-revision"]),
+      conditions: z
+        .array(
+          z.enum([
+            "station-shift",
+            "elevated-instead-of-level-crossing",
+            "depot-noise-mitigation",
+            "fare-cap",
+            "add-station-entrance",
+          ]),
+        )
+        .optional()
+        .describe("Preset conditions, required for request-revision"),
+    },
+  },
+  async ({ proposalId, action, conditions }) => {
+    try {
+      const current = privateRailwayProposals.get(proposalId);
+      if (!current) {
+        return errorResult(
+          new Error(`unknown proposalId ${proposalId}; generate one with cs2_private_railway_preview first`),
+        );
+      }
+      const result = reviewProposal(current, action, (conditions ?? []) as ReviewCondition[]);
+      privateRailwayProposals.set(proposalId, result.proposal);
+      return jsonResult(result);
+    } catch (err) {
+      return errorResult(err);
+    }
+  },
 );
 
 const transport = new StdioServerTransport();
