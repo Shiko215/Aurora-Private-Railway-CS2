@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Version>0.0.3</Version>
+    <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
+    <GamePath Condition="'$(GamePath)' == ''">$(CS2_PATH)</GamePath>
+    <GamePath Condition="'$(GamePath)' == ''">$(CSII_INSTALLATIONPATH)</GamePath>
+    <Managed>$(GamePath)\Cities2_Data\Managed</Managed>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Game" HintPath="$(Managed)\Game.dll" Private="false" />
+    <Reference Include="Unity.Entities" HintPath="$(Managed)\Unity.Entities.dll" Private="false" />
+    <Reference Include="Unity.Collections" HintPath="$(Managed)\Unity.Collections.dll" Private="false" />
+    <Reference Include="Unity.Mathematics" HintPath="$(Managed)\Unity.Mathematics.dll" Private="false" />
+    <Reference Include="Unity.Burst" HintPath="$(Managed)\Unity.Burst.dll" Private="false" />
+    <Reference Include="Colossal.Core" HintPath="$(Managed)\Colossal.Core.dll" Private="false" />
+    <Reference Include="Colossal.Logging" HintPath="$(Managed)\Colossal.Logging.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(Managed)\UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(Managed)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(Managed)\UnityEngine.IMGUIModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckGame" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(Managed)\Game.dll')" Text="Set CS2_PATH to the folder containing Cities2.exe." />
+  </Target>
+</Project>

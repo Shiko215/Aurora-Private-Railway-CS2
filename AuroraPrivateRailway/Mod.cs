@@ -1,0 +1,144 @@
+using Colossal.Logging;
+using Colossal.Serialization.Entities;
+using Game;
+using Game.Modding;
+using Unity.Entities;
+using UnityEngine;
+using UnityEngine.Scripting;
+
+[assembly: System.Reflection.AssemblyVersion("0.0.3.0")]
+namespace Aurora.PrivateRailway
+{
+    public sealed class Mod : IMod
+    {
+        internal static readonly ILog Log = LogManager.GetLogger("AuroraPrivateRailway").SetShowsErrorsInUI(false);
+        internal static bool Active;
+        internal static Panel View;
+        public void OnLoad(UpdateSystem updates)
+        {
+            Active = true;
+            updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
+            Log.Info("Aurora Private Railway 0.0.3 loaded");
+        }
+
+        internal static void Close()
+        {
+            if (View != null) Object.Destroy(View.gameObject);
+            View = null;
+        }
+
+        public void OnDispose()
+        {
+            Active = false;
+            Close();
+        }
+    }
+
+    public sealed partial class RailwaySystem : GameSystemBase
+    {
+        private EntityQuery stops, tracks, depots;
+        private float next;
+
+        [Preserve]
+        protected override void OnCreate()
+        {
+            base.OnCreate();
+            stops = Query<Game.Routes.TrainStop>();
+            tracks = Query<Game.Net.TrainTrack>();
+            depots = Query<Game.Buildings.TransportDepot>();
+        }
+
+        private EntityQuery Query<T>() where T : unmanaged, IComponentData
+        {
+            return GetEntityQuery(new EntityQueryDesc {
+                All = new[] { ComponentType.ReadOnly<T>() },
+                None = new[] { ComponentType.ReadOnly<Game.Common.Deleted>(),
+                               ComponentType.ReadOnly<Game.Tools.Temp>() }
+            });
+        }
+
+        [Preserve]
+        protected override void OnGameLoadingComplete(Purpose purpose, GameMode mode)
+        {
+            base.OnGameLoadingComplete(purpose, mode);
+            Mod.Close();
+            if (!Mod.Active || mode != GameMode.Game) return;
+            var go = new GameObject("AuroraPrivateRailway");
+            Object.DontDestroyOnLoad(go);
+            Mod.View = go.AddComponent<Panel>();
+            next = 0;
+            Mod.Log.Info("City ready. Railway panel attached.");
+        }
+
+        [Preserve]
+        protected override void OnUpdate()
+        {
+            if (!Mod.Active || Mod.View == null || UnityEngine.Time.realtimeSinceStartup < next) return;
+            next = UnityEngine.Time.realtimeSinceStartup + 3f;
+            Mod.View.Stats = $"Stops {stops.CalculateEntityCount()}   Track tags {tracks.CalculateEntityCount()}   All depots {depots.CalculateEntityCount()}";
+        }
+
+        [Preserve]
+        protected override void OnDestroy()
+        {
+            Mod.Close();
+            base.OnDestroy();
+        }
+    }
+
+    [Preserve]
+    public sealed class Panel : MonoBehaviour
+    {
+        internal string Stats = "Reading city...";
+        private Hearing session = new Hearing(410);
+        private Rect bounds = new Rect(24, 135, 424, 360);
+        private bool expanded;
+
+        [Preserve]
+        private void OnGUI()
+        {
+            if (Mod.View != this) return;
+            if (!expanded)
+            {
+                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.3")) expanded = true;
+                return;
+            }
+            bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, Screen.width - bounds.width));
+            bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, Screen.height - bounds.height));
+            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.3");
+        }
+
+        private void Draw(int id)
+        {
+            if (GUI.Button(new Rect(386, 3, 30, 22), "X")) expanded = false;
+            GUI.Label(new Rect(15,30,400,24), "LIVE CITY   /   " + Stats);
+            GUI.Label(new Rect(15,58,400,24), "TOYOKAWA DEMO    /    New budget (100M JPY)");
+            for (int i=0; i<3; i++)
+            {
+                int amount = i==0 ? 410 : i==1 ? 390 : 350;
+                if (GUI.Button(new Rect(15+i*132,84,126,26), amount.ToString())) session = new Hearing(amount);
+            }
+            var s = session;
+            GUI.Label(new Rect(15,115,400,24), $"Budget {s.Budget}     Reserved {s.Reserved}     Available {s.Budget-s.Reserved}");
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && s.Open;
+            bool protect = GUI.Toggle(new Rect(15,145,190,25),s.Protect,"Protect shrine");
+            bool pay = GUI.Toggle(new Rect(210,145,200,25),s.Compensate,"Compensate shops");
+            if (protect != s.Protect || pay != s.Compensate) s.Revise(protect,pay);
+            var p = s.Current;
+            GUI.Label(new Rect(15,177,400,24), $"v{s.Revision}   {p?.Name ?? "No affordable route"}   /   {s.Decision}");
+            if (p != null)
+            {
+                GUI.Label(new Rect(15,203,400,24), $"Cost {p.Cost}      Net {p.Value}      Duration {p.Months} months");
+                GUI.Label(new Rect(15,228,400,24), $"Owners {p.Votes}/4     Land {p.YesArea}/{p.TotalArea} m2     Need 2/3 each");
+            }
+            GUI.enabled = enabled && s.Open && p != null && p.Passes;
+            if (GUI.Button(new Rect(15,260,191,32),"Approve")) s.Decide(true);
+            GUI.enabled = enabled && s.Open && p != null;
+            if (GUI.Button(new Rect(214,260,191,32),"Reject")) s.Decide(false);
+            GUI.enabled = enabled;
+            GUI.Label(new Rect(15,305,400,45),"Demo only. No construction or city spending.\nBudget buttons restart the hearing. Decisions are not saved.");
+            GUI.DragWindow(new Rect(0,0,380,25));
+        }
+    }
+}
