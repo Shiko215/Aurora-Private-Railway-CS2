@@ -537,7 +537,12 @@ namespace Aurora.PrivateRailway
                             m_Current = m_Queue.Dequeue();
                             if (!PrepareCurrent())
                             {
-                                CompleteCurrent(false, "skipped before definition");
+                                // PrepareCurrent already logged, counted
+                                // and cleared this job (track already
+                                // present / no prefab); move to the next
+                                // job next frame instead of completing a
+                                // null current job.
+                                m_Phase = Phase.Define;
                                 return deps;
                             }
                         }
@@ -561,7 +566,9 @@ namespace Aurora.PrivateRailway
                                 m_Current.AttemptIndex++;
                                 if (!PrepareCurrent())
                                 {
-                                    CompleteCurrent(false, "skipped before definition");
+                                    // Already logged/counted/cleared by
+                                    // PrepareCurrent; see Define phase.
+                                    m_Phase = Phase.Define;
                                     return deps;
                                 }
                                 m_Phase = Phase.Define;
@@ -840,6 +847,13 @@ namespace Aurora.PrivateRailway
         private void CompleteCurrent(bool ok, string detail)
         {
             BuildJob job = m_Current;
+            if (job == null)
+            {
+                // Defensive: a job already cleared by PrepareCurrent
+                // must not crash the tool or be counted twice.
+                m_Phase = Phase.Define;
+                return;
+            }
             m_Done++;
             if (ok) m_Built++; else m_Failed++;
             Log("Build [" + m_Done + "/" + m_Total + "] " + job.Label + ": " +
