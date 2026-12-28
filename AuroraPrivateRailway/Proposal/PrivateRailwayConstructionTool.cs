@@ -42,6 +42,23 @@ namespace Aurora.PrivateRailway
         private enum Phase { Idle, Define, Validate, Verify, Exit }
         private enum JobKind { Track, Station, Depot }
 
+        private sealed class PrefabCandidate
+        {
+            public Entity Entity;
+            public PrefabBase Prefab;
+            public int Score;
+        }
+
+        private sealed class Attempt
+        {
+            public PrefabCandidate Candidate; // buildings only
+            public float3 Pos;                // buildings only
+            public float RotationY;           // buildings only
+            public float Elevation;           // track only
+            public bool UseStartNode = true;  // track only
+            public string Desc;
+        }
+
         private sealed class BuildJob
         {
             public JobKind Kind;
@@ -52,6 +69,10 @@ namespace Aurora.PrivateRailway
             public float Elevation;
             public StructureType Structure;
             public float RotationY;
+            public readonly List<Attempt> Attempts = new List<Attempt>();
+            public int AttemptIndex;
+            public Attempt CurrentAttempt =>
+                Attempts.Count > 0 ? Attempts[Math.Min(AttemptIndex, Attempts.Count - 1)] : null;
         }
 
         private Phase m_Phase;
@@ -61,10 +82,9 @@ namespace Aurora.PrivateRailway
         private PrivateRailwayProposal m_Proposal;
         private Entity m_TrackPrefabEntity;
         private PrefabBase m_TrackPrefab;
-        private Entity m_StationPrefabEntity;
-        private PrefabBase m_StationPrefab;
-        private Entity m_DepotPrefabEntity;
-        private PrefabBase m_DepotPrefab;
+        private readonly List<PrefabCandidate> m_StationCandidates = new List<PrefabCandidate>();
+        private readonly List<PrefabCandidate> m_DepotCandidates = new List<PrefabCandidate>();
+        private int m_VerifyFrames;
         private PrefabBase m_ActivePrefab;
         private Entity m_StartNode;
         private int m_Total;
@@ -137,9 +157,9 @@ namespace Aurora.PrivateRailway
                 return false;
             }
             Log("Construction started: " + proposal.CompanyName + " v" + proposal.Version +
-                " using " + m_TrackPrefab.name +
-                (m_StationPrefab != null ? ", station prefab " + m_StationPrefab.name : ", no station prefab found (stations stay markers)") +
-                (m_DepotPrefab != null ? ", depot prefab " + m_DepotPrefab.name : ", no depot prefab found (depot stays a marker)") + ".");
+                " using track " + m_TrackPrefab.name +
+                "; station candidates (vanilla first): " + CandidateNames(m_StationCandidates) +
+                "; depot candidates: " + CandidateNames(m_DepotCandidates) + ".");
 
             PlanJobs();
             m_Total = m_Queue.Count;
@@ -195,7 +215,7 @@ namespace Aurora.PrivateRailway
                     }
                     from.y = TerrainUtils.SampleHeight(ref heights, from) + chunkElevation;
                     to.y = TerrainUtils.SampleHeight(ref heights, to) + chunkElevation;
-                    m_Queue.Enqueue(new BuildJob
+                    var trackJob = new BuildJob
                     {
                         Kind = JobKind.Track,
                         SegmentIndex = i,
@@ -205,39 +225,129 @@ namespace Aurora.PrivateRailway
                         To = to,
                         Elevation = chunkElevation,
                         Structure = s.Structure,
-                    });
+                    };
+                    // Retry ladder: joined to previous node, then free start,
+                    // then flipped elevation (surface<->+12 m) for slope/water
+                    // validation failures.
+                    trackJob.Attempts.Add(new Attempt { Elevation = chunkElevation, UseStartNode = true, Desc = "joined, elev " + chunkElevation.ToString("F0") });
+                    trackJob.Attempts.Add(new Attempt { Elevation = chunkElevation, UseStartNode = false, Desc = "free start, elev " + chunkElevation.ToString("F0") });
+                    float flipped = chunkElevation == 0f ? 12f : 0f;
+                    trackJob.Attempts.Add(new Attempt { Elevation = flipped, UseStartNode = false, Desc = "free start, elev " + flipped.ToString("F0") });
+                    m_Queue.Enqueue(trackJob);
                 }
             }
 
             for (int i = 0; i < m_Proposal.Stations.Count; i++)
             {
                 ProposalStation st = m_Proposal.Stations[i];
-                // Offset the building beside the track so its lot does not
-                // sit on the rails; direction from neighbouring stations.
                 float2 dir = StationDirection(i);
                 float2 side = new float2(-dir.y, dir.x);
-                var pos = new float3(st.X + side.x * 56f, 0f, st.Z + side.y * 56f);
-                pos = ShiftToDryLand(ref water, pos, "Station " + st.Name);
-                pos.y = TerrainUtils.SampleHeight(ref heights, pos);
-                m_Queue.Enqueue(new BuildJob
+                float baseRot = math.atan2(dir.x, dir.y);
+                var job = new BuildJob
                 {
                     Kind = JobKind.Station,
                     Label = "station " + st.Name,
-                    From = pos,
-                    RotationY = math.atan2(dir.x, dir.y),
-                });
+                    From = new float3(st.X, 0f, st.Z),
+                    RotationY = baseRot,
+                };
+                // Station buildings include their platforms/tracks and need
+                // train access: the lot must straddle the built track, NOT
+                // sit offset beside it (the old +56 m offset failed game
+                // validation for every station: no train access). Try
+                // on-track first, then small side/along shifts and flipped
+                // rotation, then the next prefab candidate.
+                var placements = new List<(float side, float along, float rot)>
+                {
+                    (0f, 0f, baseRot), (0f, 0f, baseRot + math.PI),
+                    (16f, 0f, baseRot), (-16f, 0f, baseRot),
+                    (32f, 0f, baseRot), (-32f, 0f, baseRot),
+                    (0f, 40f, baseRot), (0f, -40f, baseRot),
+                    (0f, 0f, baseRot + math.PI / 2f), (0f, 0f, baseRot - math.PI / 2f),
+                };
+                AddBuildingAttempts(job, m_StationCandidates, placements,
+                    new float2(st.X, st.Z), dir, side, ref heights, ref water, "Station " + st.Name);
+                m_Queue.Enqueue(job);
             }
 
-            var depot = new float3(m_Proposal.DepotX, 0f, m_Proposal.DepotZ);
-            depot = ShiftToDryLand(ref water, depot, "Depot");
-            depot.y = TerrainUtils.SampleHeight(ref heights, depot);
-            m_Queue.Enqueue(new BuildJob
+            // Depot: beside the terminus (not isolated at the proposal's
+            // far-off depot point), aligned with the line, plus a spur
+            // track job connecting terminus to the depot site.
+            ProposalStation terminus = m_Proposal.Stations[m_Proposal.Stations.Count - 1];
+            float2 tDir = StationDirection(m_Proposal.Stations.Count - 1);
+            float2 tSide = new float2(-tDir.y, tDir.x);
+            float tRot = math.atan2(tDir.x, tDir.y);
+            var depotBase = new float2(terminus.X, terminus.Z) + tDir * 64f + tSide * 96f;
+            var depotJob = new BuildJob
             {
                 Kind = JobKind.Depot,
-                Label = "depot",
-                From = depot,
-                RotationY = 0f,
-            });
+                Label = "depot (beside terminus " + terminus.Name + ")",
+                From = new float3(depotBase.x, 0f, depotBase.y),
+                RotationY = tRot,
+            };
+            var depotPlacements = new List<(float side, float along, float rot)>
+            {
+                (0f, 0f, tRot), (0f, 0f, tRot + math.PI),
+                (48f, 0f, tRot), (-48f, 0f, tRot),
+                (0f, 64f, tRot), (0f, -64f, tRot),
+                (96f, 64f, tRot), (-96f, 64f, tRot),
+            };
+            // Placements are relative to depotBase: side/along offsets.
+            AddBuildingAttempts(depotJob, m_DepotCandidates, depotPlacements,
+                depotBase, tDir, tSide, ref heights, ref water, "Depot");
+            m_Queue.Enqueue(depotJob);
+
+            var spurFrom = new float3(terminus.X, 0f, terminus.Z);
+            var spurTo2 = depotBase - tSide * 48f;
+            var spurTo = new float3(spurTo2.x, 0f, spurTo2.y);
+            float spurElevation = CrossesWater(ref water, spurFrom, spurTo) ? 12f : 0f;
+            spurFrom.y = TerrainUtils.SampleHeight(ref heights, spurFrom) + spurElevation;
+            spurTo.y = TerrainUtils.SampleHeight(ref heights, spurTo) + spurElevation;
+            var spurJob = new BuildJob
+            {
+                Kind = JobKind.Track,
+                SegmentIndex = -1,
+                Label = "depot connection spur",
+                From = spurFrom,
+                To = spurTo,
+                Elevation = spurElevation,
+                Structure = StructureType.Surface,
+            };
+            spurJob.Attempts.Add(new Attempt { Elevation = spurElevation, UseStartNode = true, Desc = "joined to terminus" });
+            spurJob.Attempts.Add(new Attempt { Elevation = spurElevation, UseStartNode = false, Desc = "free start" });
+            spurJob.Attempts.Add(new Attempt { Elevation = spurElevation == 0f ? 12f : 0f, UseStartNode = false, Desc = "flipped elevation" });
+            m_Queue.Enqueue(spurJob);
+        }
+
+        private void AddBuildingAttempts(BuildJob job, List<PrefabCandidate> candidates,
+            List<(float side, float along, float rot)> placements, float2 anchor,
+            float2 dir, float2 side, ref TerrainHeightData heights,
+            ref WaterSurfaceData<SurfaceWater> water, string label)
+        {
+            int candidateLimit = Math.Min(3, candidates.Count);
+            for (int c = 0; c < candidateLimit; c++)
+            {
+                // Full placement ladder for the best candidate, shorter
+                // ladder for fallbacks so one station cannot stall forever.
+                int placementLimit = c == 0 ? placements.Count : Math.Min(4, placements.Count);
+                for (int k = 0; k < placementLimit; k++)
+                {
+                    var pl = placements[k];
+                    float2 xz = anchor + side * pl.side + dir * pl.along;
+                    var pos = new float3(xz.x, 0f, xz.y);
+                    if (WaterUtils.SampleDepth(ref water, pos) > 0.05f)
+                        pos = ShiftToDryLand(ref water, pos, label);
+                    pos.y = TerrainUtils.SampleHeight(ref heights, pos);
+                    job.Attempts.Add(new Attempt
+                    {
+                        Candidate = candidates[c],
+                        Pos = pos,
+                        RotationY = pl.rot,
+                        Desc = candidates[c].Prefab.name + " side " + pl.side.ToString("F0") +
+                               " along " + pl.along.ToString("F0") +
+                               " rot " + (pl.rot * 180f / math.PI).ToString("F0") + "deg",
+                    });
+                }
+            }
         }
 
         private float2 StationDirection(int index)
@@ -287,8 +397,8 @@ namespace Aurora.PrivateRailway
         {
             var registry = World.GetOrCreateSystemManaged<PrefabSystem>();
             m_TrackPrefabEntity = Entity.Null; m_TrackPrefab = null;
-            m_StationPrefabEntity = Entity.Null; m_StationPrefab = null;
-            m_DepotPrefabEntity = Entity.Null; m_DepotPrefab = null;
+            m_StationCandidates.Clear();
+            m_DepotCandidates.Clear();
 
             using (var items = m_Tracks.ToEntityArray(Allocator.Temp))
             {
@@ -311,29 +421,82 @@ namespace Aurora.PrivateRailway
                     if (IsLocked(e)) continue;
                     if (!registry.TryGetPrefab<PrefabBase>(e, out var candidate) || candidate == null) continue;
                     string name = candidate.name;
+
                     bool isDepot = EntityManager.HasComponent<TransportDepotData>(e) &&
                         EntityManager.GetComponentData<TransportDepotData>(e).m_TransportType == TransportType.Train;
-                    if (isDepot && m_DepotPrefabEntity == Entity.Null)
+                    if (isDepot)
                     {
-                        m_DepotPrefabEntity = e;
-                        m_DepotPrefab = candidate;
+                        m_DepotCandidates.Add(new PrefabCandidate
+                            { Entity = e, Prefab = candidate, Score = DepotScore(name) });
                         continue;
                     }
-                    if (name.IndexOf("Train Station", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        name.IndexOf("Cargo", StringComparison.OrdinalIgnoreCase) < 0)
-                    {
-                        // Prefer the plainest name (fewest qualifiers).
-                        if (m_StationPrefab == null || name.Length < m_StationPrefab.name.Length)
-                        {
-                            m_StationPrefabEntity = e;
-                            m_StationPrefab = candidate;
-                        }
-                    }
+
+                    // Station detection by component, not name alone: a
+                    // passenger transport station that refuels trains.
+                    // (Name-only matching picked a modded JP station while
+                    // vanilla names may not contain "Train Station".)
+                    bool isStation = EntityManager.HasComponent<TransportStationData>(e) &&
+                        !EntityManager.HasComponent<CargoTransportStationData>(e) &&
+                        EntityManager.GetComponentData<TransportStationData>(e).m_TrainRefuelTypes.ToString() != "None";
+                    if (!isStation &&
+                        name.IndexOf("Train Station", StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    if (name.IndexOf("Cargo", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    m_StationCandidates.Add(new PrefabCandidate
+                        { Entity = e, Prefab = candidate, Score = StationScore(name) });
                 }
             }
+            m_StationCandidates.Sort((a, b) => a.Score.CompareTo(b.Score));
+            m_DepotCandidates.Sort((a, b) => a.Score.CompareTo(b.Score));
             Mod.Log.Info("Construction prefabs: track=" + (m_TrackPrefab?.name ?? "none") +
-                " station=" + (m_StationPrefab?.name ?? "none") +
-                " depot=" + (m_DepotPrefab?.name ?? "none"));
+                " stations=[" + CandidateNames(m_StationCandidates) + "]" +
+                " depots=[" + CandidateNames(m_DepotCandidates) + "]");
+        }
+
+        // Lower is better. Exact vanilla names first; modded/asset-pack
+        // markers (JP, JRC, Edition, Platforms, pack names...) are pushed
+        // far down so they are only fallbacks, never the first choice.
+        private static int StationScore(string name)
+        {
+            if (name == "Train Station") return 0;
+            if (name == "Local Train Station") return 10;
+            if (name == "Central Train Station") return 20;
+            int score = 100 + name.Length;
+            if (name.IndexOf("Train Station", StringComparison.OrdinalIgnoreCase) < 0) score += 200;
+            score += ModdedMarkerPenalty(name);
+            if (name.IndexOf("Elevated", StringComparison.OrdinalIgnoreCase) >= 0) score += 150;
+            if (name.IndexOf("Underground", StringComparison.OrdinalIgnoreCase) >= 0) score += 300;
+            if (name.IndexOf("Subway", StringComparison.OrdinalIgnoreCase) >= 0) score += 200;
+            if (name.IndexOf("Tram", StringComparison.OrdinalIgnoreCase) >= 0) score += 200;
+            return score;
+        }
+
+        private static int DepotScore(string name)
+        {
+            if (name == "RailYard02") return 0;
+            if (name.IndexOf("RailYard", StringComparison.OrdinalIgnoreCase) >= 0) return 10 + name.Length;
+            if (name.IndexOf("Train Depot", StringComparison.OrdinalIgnoreCase) >= 0) return 50 + name.Length;
+            return 100 + name.Length + ModdedMarkerPenalty(name);
+        }
+
+        private static int ModdedMarkerPenalty(string name)
+        {
+            string[] markers = { "JP ", "JRC", "Edition", "Platforms", "Pack", "Asset",
+                "Mod", "Custom", " - ", "(", ")", "[", "]" };
+            int penalty = 0;
+            foreach (string marker in markers)
+                if (name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0) penalty += 500;
+            return penalty;
+        }
+
+        private static string CandidateNames(List<PrefabCandidate> candidates)
+        {
+            if (candidates.Count == 0) return "none";
+            var names = new List<string>();
+            for (int i = 0; i < Math.Min(4, candidates.Count); i++)
+                names.Add(candidates[i].Prefab.name);
+            if (candidates.Count > 4) names.Add("+" + (candidates.Count - 4) + " more");
+            return string.Join(" > ", names);
         }
 
         private bool IsLocked(Entity e)
@@ -385,18 +548,57 @@ namespace Aurora.PrivateRailway
                         applyMode = ApplyMode.Clear;
                         if (!GetAllowApply())
                         {
-                            CompleteCurrent(false, "blocked by game validation");
+                            // Retry ladder before giving up: next
+                            // placement/prefab/elevation attempt.
+                            if (m_Current.AttemptIndex + 1 < m_Current.Attempts.Count)
+                            {
+                                Log("Build " + Progress() + " " + m_Current.Label +
+                                    " attempt " + (m_Current.AttemptIndex + 1) + "/" +
+                                    m_Current.Attempts.Count + " (" +
+                                    m_Current.CurrentAttempt.Desc + ") blocked by game " +
+                                    "validation" + InferFailureReason(m_Current) +
+                                    "; retrying next attempt.");
+                                m_Current.AttemptIndex++;
+                                if (!PrepareCurrent())
+                                {
+                                    CompleteCurrent(false, "skipped before definition");
+                                    return deps;
+                                }
+                                m_Phase = Phase.Define;
+                            }
+                            else
+                            {
+                                CompleteCurrent(false, "blocked by game validation after " +
+                                    m_Current.Attempts.Count + " attempts" +
+                                    InferFailureReason(m_Current));
+                            }
                         }
                         else
                         {
                             applyMode = ApplyMode.Apply;
+                            m_VerifyFrames = 0;
                             m_Phase = Phase.Verify;
                         }
                         break;
                     case Phase.Verify:
+                        // Applied pieces can take a few frames to appear as
+                        // live entities (the first chunks were misreported
+                        // "unconfirmed" when checked after one frame).
                         bool ok = VerifyCurrent();
-                        CompleteCurrent(ok, ok ? "built and verified" :
-                            "applied but result unconfirmed on the map");
+                        if (!ok && m_VerifyFrames < 15)
+                        {
+                            m_VerifyFrames++;
+                            break;
+                        }
+                        CompleteCurrent(ok, ok
+                            ? "built and verified" +
+                              (m_Current.Attempts.Count > 1
+                                  ? " (attempt " + (m_Current.AttemptIndex + 1) + "/" +
+                                    m_Current.Attempts.Count + ": " +
+                                    m_Current.CurrentAttempt.Desc + ")"
+                                  : "")
+                            : "applied but result unconfirmed on the map after " +
+                              m_VerifyFrames + " frames");
                         break;
                 }
             }
@@ -429,7 +631,7 @@ namespace Aurora.PrivateRailway
                     }
                     return true;
                 case JobKind.Station:
-                    if (m_StationPrefabEntity == Entity.Null)
+                    if (job.Attempts.Count == 0)
                     {
                         Log("Build " + Progress() + " " + job.Label +
                             ": no unlocked train-station prefab; stays a ghost marker only.");
@@ -438,10 +640,10 @@ namespace Aurora.PrivateRailway
                         m_Current = null;
                         return false;
                     }
-                    m_ActivePrefab = m_StationPrefab;
+                    m_ActivePrefab = job.CurrentAttempt.Candidate.Prefab;
                     return true;
                 default:
-                    if (m_DepotPrefabEntity == Entity.Null)
+                    if (job.Attempts.Count == 0)
                     {
                         Log("Build " + Progress() + " " + job.Label +
                             ": no unlocked train-depot prefab; stays a ghost marker only.");
@@ -450,7 +652,7 @@ namespace Aurora.PrivateRailway
                         m_Current = null;
                         return false;
                     }
-                    m_ActivePrefab = m_DepotPrefab;
+                    m_ActivePrefab = job.CurrentAttempt.Candidate.Prefab;
                     return true;
             }
         }
@@ -462,9 +664,19 @@ namespace Aurora.PrivateRailway
             Entity entity = buffer.CreateEntity();
             if (job.Kind == JobKind.Track)
             {
-                var curve = new Bezier4x3(job.From,
-                    math.lerp(job.From, job.To, 1f / 3f),
-                    math.lerp(job.From, job.To, 2f / 3f), job.To);
+                float elevation = job.CurrentAttempt?.Elevation ?? job.Elevation;
+                float dy = elevation - job.Elevation;
+                float3 from = job.From + new float3(0f, dy, 0f);
+                float3 to = job.To + new float3(0f, dy, 0f);
+                Entity startNode = Entity.Null;
+                if (job.CurrentAttempt == null || job.CurrentAttempt.UseStartNode)
+                {
+                    startNode = FindNodeNear(from, out bool foundNode);
+                    if (!foundNode) startNode = m_StartNode;
+                }
+                var curve = new Bezier4x3(from,
+                    math.lerp(from, to, 1f / 3f),
+                    math.lerp(from, to, 2f / 3f), to);
                 buffer.AddComponent(entity, new CreationDefinition
                 {
                     m_Prefab = m_TrackPrefabEntity,
@@ -477,16 +689,17 @@ namespace Aurora.PrivateRailway
                     m_Curve = curve,
                     m_Length = MathUtils.Length(curve),
                     m_FixedIndex = -1,
-                    m_Elevation = new float2(job.Elevation),
-                    m_StartPosition = CourseEnd(job.From, curve, 0f, CoursePosFlags.IsFirst, job.Elevation, m_StartNode),
-                    m_EndPosition = CourseEnd(job.To, curve, 1f, CoursePosFlags.IsLast, job.Elevation, Entity.Null),
+                    m_Elevation = new float2(elevation),
+                    m_StartPosition = CourseEnd(from, curve, 0f, CoursePosFlags.IsFirst, elevation, startNode),
+                    m_EndPosition = CourseEnd(to, curve, 1f, CoursePosFlags.IsLast, elevation, Entity.Null),
                 });
             }
             else
             {
-                Entity prefabEntity = job.Kind == JobKind.Station
-                    ? m_StationPrefabEntity : m_DepotPrefabEntity;
-                var rotation = quaternion.RotateY(job.RotationY);
+                Attempt attempt = job.CurrentAttempt;
+                Entity prefabEntity = attempt.Candidate.Entity;
+                float3 pos = attempt.Pos;
+                var rotation = quaternion.RotateY(attempt.RotationY);
                 buffer.AddComponent(entity, new CreationDefinition
                 {
                     m_Prefab = prefabEntity,
@@ -496,9 +709,9 @@ namespace Aurora.PrivateRailway
                 buffer.AddComponent(entity, new ObjectDefinition
                 {
                     m_ParentMesh = -1,
-                    m_Position = job.From,
+                    m_Position = pos,
                     m_Rotation = rotation,
-                    m_LocalPosition = job.From,
+                    m_LocalPosition = pos,
                     m_LocalRotation = rotation,
                     m_Probability = 100,
                     m_PrefabSubIndex = -1,
@@ -535,14 +748,13 @@ namespace Aurora.PrivateRailway
                 if (found) m_StartNode = endNode;
                 return TrackAlreadyThere(job);
             }
-            Entity prefabEntity = job.Kind == JobKind.Station
-                ? m_StationPrefabEntity : m_DepotPrefabEntity;
+            Attempt attempt = job.CurrentAttempt;
             using var entities = m_LiveBuildings.ToEntityArray(Allocator.Temp);
             foreach (Entity e in entities)
             {
-                if (EntityManager.GetComponentData<PrefabRef>(e).m_Prefab != prefabEntity) continue;
+                if (EntityManager.GetComponentData<PrefabRef>(e).m_Prefab != attempt.Candidate.Entity) continue;
                 float3 pos = EntityManager.GetComponentData<Game.Objects.Transform>(e).m_Position;
-                if (math.distance(pos.xz, job.From.xz) < 96f) return true;
+                if (math.distance(pos.xz, attempt.Pos.xz) < 96f) return true;
             }
             return false;
         }
@@ -554,8 +766,15 @@ namespace Aurora.PrivateRailway
             {
                 if (EntityManager.GetComponentData<PrefabRef>(e).m_Prefab != m_TrackPrefabEntity) continue;
                 Bezier4x3 b = EntityManager.GetComponentData<Curve>(e).m_Bezier;
-                if ((math.distance(b.a.xz, job.From.xz) < 4f && math.distance(b.d.xz, job.To.xz) < 4f) ||
-                    (math.distance(b.a.xz, job.To.xz) < 4f && math.distance(b.d.xz, job.From.xz) < 4f))
+                if ((math.distance(b.a.xz, job.From.xz) < 8f && math.distance(b.d.xz, job.To.xz) < 8f) ||
+                    (math.distance(b.a.xz, job.To.xz) < 8f && math.distance(b.d.xz, job.From.xz) < 8f))
+                    return true;
+                // Joined chunks may be merged/split by the game: accept an
+                // edge covering this chunk's midpoint along its direction.
+                float2 mid = (job.From.xz + job.To.xz) * 0.5f;
+                float2 edgeMid = (b.a.xz + b.d.xz) * 0.5f;
+                if (math.distance(mid, edgeMid) < 24f &&
+                    math.distance(b.a.xz, b.d.xz) > math.distance(job.From.xz, job.To.xz) * 0.5f)
                     return true;
             }
             return false;
@@ -565,7 +784,7 @@ namespace Aurora.PrivateRailway
         {
             found = false;
             Entity best = Entity.Null;
-            float bestDistance = 6f;
+            float bestDistance = 12f;
             using var entities = m_LiveEdges.ToEntityArray(Allocator.Temp);
             foreach (Entity e in entities)
             {
@@ -578,6 +797,42 @@ namespace Aurora.PrivateRailway
                 if (dd < bestDistance) { bestDistance = dd; best = edge.m_End; found = true; }
             }
             return best;
+        }
+
+        // GetAllowApply() is a bare bool; infer the likely cause from the
+        // attempt's site so the log is actionable instead of generic.
+        private string InferFailureReason(BuildJob job)
+        {
+            try
+            {
+                var water = World.GetOrCreateSystemManaged<WaterSystem>().GetSurfaceData(out var dep);
+                dep.Complete();
+                if (job.Kind == JobKind.Track)
+                {
+                    float elevation = job.CurrentAttempt?.Elevation ?? job.Elevation;
+                    if (elevation == 0f && CrossesWater(ref water, job.From, job.To))
+                        return " (likely: surface track in water)";
+                    float slope = Math.Abs(job.To.y - job.From.y) /
+                        Math.Max(1f, math.distance(job.From.xz, job.To.xz));
+                    if (slope > 0.04f)
+                        return " (likely: slope " + (slope * 100f).ToString("F1") + "% too steep)";
+                    return " (likely: overlap with existing network/building or tight geometry)";
+                }
+                Attempt attempt = job.CurrentAttempt;
+                if (attempt == null) return "";
+                if (WaterUtils.SampleDepth(ref water, attempt.Pos) > 0.05f)
+                    return " (likely: site in water)";
+                if (job.Kind == JobKind.Station)
+                    return " (likely: no train/road access, overlap with track/building, " +
+                           "or lot does not fit terrain; prefab " +
+                           attempt.Candidate.Prefab.name + ")";
+                return " (likely: overlap, terrain fit, or no road/train access; prefab " +
+                       attempt.Candidate.Prefab.name + ")";
+            }
+            catch
+            {
+                return "";
+            }
         }
 
         private string Progress() => "[" + (m_Done + 1) + "/" + m_Total + "]";

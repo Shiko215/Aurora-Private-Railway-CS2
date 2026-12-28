@@ -28,8 +28,7 @@ Land Office → tender offer → stakeholder review is one flow:
    reject. **Ctrl+Shift+P** toggles the panel any time; with no tender
    selected it shows the demo proposal.
 
-Not yet connected: approving a proposal does not yet trigger construction,
-and the sale ledger and proposal consent figures are still separate models
+Not yet connected: the sale ledger and proposal consent figures are still separate models
 (the tendered parcel counts as one secured plot; prices do not yet feed
 the proposal cost split).
 
@@ -72,11 +71,25 @@ progress in the review log (`Build [n/total] ... OK/FAILED`):
   ≤200 m chunks joined node-to-node. Elevated/bridge segments build at
   +12 m; surface chunks crossing water are raised to a +12 m bridge;
   tunnel segments are skipped and stay purple ghost (no tunnel boring).
-- **Stations / depot**: real vanilla buildings if an unlocked
-  train-station / train-depot prefab exists and native validation
-  passes; otherwise they remain ghost markers and the log says so.
-  Station/depot sites in water are shifted up to 512 m to dry land.
-- **Failure isolation**: a piece blocked by game validation is logged,
+- **Stations / depot**: real buildings if an unlocked prefab exists and
+  native validation passes; otherwise they remain ghost markers and the
+  log says so. Prefab candidates are detected by component
+  (TransportStationData refuelling trains / TransportDepotData) and
+  ranked vanilla-first — exact "Train Station" / "Local Train Station" /
+  RailYard names beat modded asset-pack stations (JP/JRC/Edition/
+  Platforms markers are heavily penalised, fallback only). Station lots
+  are placed straddling the built track (an earlier +56 m side offset
+  failed validation for every station: no train access), rotated along
+  the line. The depot sits beside the terminus with a connecting spur
+  track job, not isolated at the far-off proposal depot point.
+- **Retry ladders**: a piece blocked by game validation retries before
+  failing — stations/depot try side/along shifts, flipped rotation, then
+  the next prefab candidate; track chunks retry free-start, then flipped
+  elevation. The log names the prefab, attempt count and the inferred
+  failure cause (water/slope/access/overlap; GetAllowApply is a bare
+  bool, so the cause is inferred from the site). Applied pieces are
+  re-verified for up to 15 frames before being called unconfirmed.
+- **Failure isolation**: a piece that exhausts its attempts is logged,
   its segment stays thick red dashed on the ghost, and construction
   continues with the next piece. Built segments fade to thin green.
 - Costs were rescaled to the Land Office economy (offers ~100k,
