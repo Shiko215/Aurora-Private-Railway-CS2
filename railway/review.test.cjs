@@ -23,3 +23,30 @@ test("revised alignment passes and keeps previous costs",()=>{
 test("rejection is final",()=>{
   const r=review();r.act("reject");assert.throws(()=>r.act("protect"));
 });
+test("company seeks maximum projected value before consent",()=>{
+  const r=review();
+  assert.equal(r.current.id,"direct");
+  assert.equal(r.current.value,120);
+  assert.equal(r.reserved,0);
+  assert.throws(()=>r.act("approve"));
+});
+test("compensation triggers an affordable reroute",()=>{
+  const r=review(390);
+  r.act("protect"); assert.equal(r.current.id,"north");
+  r.act("compensate"); assert.equal(r.current.id,"south");
+  assert.equal(r.current.cost,362);
+  r.act("approve"); assert.equal(r.reserved,362);
+  assert.throws(()=>r.act("approve"));
+});
+test("no fallback violating protection or budget, recover by revising",()=>{
+  const r=review(350);
+  r.act("protect");r.act("compensate");
+  assert.equal(r.current,undefined);
+  assert.throws(()=>r.act("approve"));
+  r.act("compensate"); assert.equal(r.current.id,"south");
+  r.act("reject"); assert.equal(r.reserved,0);
+});
+test("budget validation and zero funds",()=>{
+  for(const n of [-1,NaN,Infinity,1.2]) assert.throws(()=>review(n));
+  assert.equal(review(0).current,undefined);
+});
