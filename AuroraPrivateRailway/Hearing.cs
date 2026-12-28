@@ -7,13 +7,21 @@ namespace Aurora.PrivateRailway
     public sealed class Proposal
     {
         public readonly string Name;
+        public readonly int Offset;
+        // 60 samples plus endpoint. Fixed termini, smoothly displaced middle.
+        public float Lateral(int index)
+        {
+            if (index < 0 || index > 60) throw new ArgumentOutOfRangeException(nameof(index));
+            double s = Math.Sin(index * Math.PI / 60);
+            return index == 60 ? 0 : (float)(Offset * s * s);
+        }
         public readonly int Cost, Months, Votes, YesArea, TotalArea, Value;
         public bool Passes => Votes * 3 >= 8 && YesArea * 3 >= TotalArea * 2;
 
-        public Proposal(string name, int cost, int months, int income,
+        public Proposal(string name, int offset, int cost, int months, int income,
                         int parcelArea, bool ownerAgrees, bool compensation)
         {
-            Name = name;
+            Name = name; Offset = offset;
             Cost = cost + (compensation ? 12 : 0);
             Months = months + (compensation ? 2 : 0);
             // Farm (two lots), factory, shop association and corridor landowner.
@@ -47,11 +55,11 @@ namespace Aurora.PrivateRailway
             Protect = protect;
             Compensate = compensate;
             Revision++;
-            var direct = new Proposal("Central / Shrine", 320,36,460,5500,false,compensate);
+            var direct = new Proposal("Central / Shrine", 0,320,36,460,5500,false,compensate);
             Current = new[] {
                 direct,
-                new Proposal("North / Kitada",390,42,455,3500,true,compensate),
-                new Proposal("South / Industrial",350,39,380,2500,true,compensate)
+                new Proposal("North / Kitada",240,390,42,455,3500,true,compensate),
+                new Proposal("South / Industrial",-240,350,39,380,2500,true,compensate)
             }.Where(p => !(p == direct && protect) && p.Cost <= Budget && p.Value > 0)
              .OrderByDescending(p => p.Value).ThenBy(p => p.Cost).FirstOrDefault();
         }

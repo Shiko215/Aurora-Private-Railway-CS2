@@ -7,6 +7,8 @@ public static class HearingTests
     public static void Main()
     {
         var h = new Hearing(410);
+        var direct = h.Current;
+        Check(direct.Lateral(30) == 0);
         Check(h.Current.Value == 120 && !h.Current.Passes);
         h.Decide(true);
         Check(h.Open && h.Reserved == 0);
@@ -20,8 +22,16 @@ public static class HearingTests
         Check(!h.Open && h.Reserved == 402 && h.Revision == 3);
         h = new Hearing(390);
         h.Revise(true,false);
+        var north = h.Current;
+        Check(north.Lateral(30) == 240);
         Check(h.Current.Cost == 390 && h.Current.Passes);
         h.Revise(true,true);
+        var south = h.Current;
+        Check(south.Lateral(30) == -240);
+        foreach (var proposal in new[]{direct,north,south})
+            Check(proposal.Lateral(0)==0 && proposal.Lateral(60)==0);
+        for(int i=0;i<=60;i++)
+            Check(north.Lateral(i) == -south.Lateral(i));
         Check(h.Current.Cost == 362);
         h.Decide(true);
         Check(h.Budget-h.Reserved == 28);

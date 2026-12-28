@@ -6,7 +6,7 @@ using Unity.Entities;
 using UnityEngine;
 using UnityEngine.Scripting;
 
-[assembly: System.Reflection.AssemblyVersion("0.0.3.0")]
+[assembly: System.Reflection.AssemblyVersion("0.0.4.0")]
 namespace Aurora.PrivateRailway
 {
     public sealed class Mod : IMod
@@ -18,7 +18,7 @@ namespace Aurora.PrivateRailway
         {
             Active = true;
             updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
-            Log.Info("Aurora Private Railway 0.0.3 loaded");
+            Log.Info("Aurora Private Railway 0.0.4 loaded");
         }
 
         internal static void Close()
@@ -38,11 +38,16 @@ namespace Aurora.PrivateRailway
     {
         private EntityQuery stops, tracks, depots;
         private float next;
+        private Game.Simulation.TerrainSystem terrain;
+        private Game.Rendering.CameraUpdateSystem cameras;
 
         [Preserve]
         protected override void OnCreate()
         {
             base.OnCreate();
+            terrain = World.GetOrCreateSystemManaged<Game.Simulation.TerrainSystem>();
+            cameras = World.GetOrCreateSystemManaged<Game.Rendering.CameraUpdateSystem>();
+            Mod.Log.Info("Railway system initialized");
             stops = Query<Game.Routes.TrainStop>();
             tracks = Query<Game.Net.TrainTrack>();
             depots = Query<Game.Buildings.TransportDepot>();
@@ -62,7 +67,13 @@ namespace Aurora.PrivateRailway
         {
             base.OnGameLoadingComplete(purpose, mode);
             Mod.Close();
+            Mod.Log.Info($"Load complete: {mode}");
             if (!Mod.Active || mode != GameMode.Game) return;
+            Attach();
+        }
+
+        private void Attach()
+        {
             var go = new GameObject("AuroraPrivateRailway");
             Object.DontDestroyOnLoad(go);
             Mod.View = go.AddComponent<Panel>();
@@ -73,7 +84,13 @@ namespace Aurora.PrivateRailway
         [Preserve]
         protected override void OnUpdate()
         {
-            if (!Mod.Active || Mod.View == null || UnityEngine.Time.realtimeSinceStartup < next) return;
+            if (!Mod.Active) return;
+            var manager = Game.SceneFlow.GameManager.instance;
+            if (manager == null || manager.isGameLoading) return;
+            if (manager.gameMode != GameMode.Game) { Mod.Close(); return; }
+            if (Mod.View == null) Attach();
+            Mod.View.Refresh(terrain, cameras.activeCamera);
+            if (UnityEngine.Time.realtimeSinceStartup < next) return;
             next = UnityEngine.Time.realtimeSinceStartup + 3f;
             Mod.View.Stats = $"Stops {stops.CalculateEntityCount()}   Track tags {tracks.CalculateEntityCount()}   All depots {depots.CalculateEntityCount()}";
         }
@@ -87,25 +104,26 @@ namespace Aurora.PrivateRailway
     }
 
     [Preserve]
-    public sealed class Panel : MonoBehaviour
+    public sealed partial class Panel : MonoBehaviour
     {
         internal string Stats = "Reading city...";
         private Hearing session = new Hearing(410);
-        private Rect bounds = new Rect(24, 135, 424, 360);
+        private Rect bounds = new Rect(24, 135, 424, 424);
         private bool expanded;
 
         [Preserve]
         private void OnGUI()
         {
             if (Mod.View != this) return;
+            if (Event.current.type == EventType.Repaint) DrawRoute();
             if (!expanded)
             {
-                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.3")) expanded = true;
+                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.4")) expanded = true;
                 return;
             }
             bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, Screen.width - bounds.width));
             bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, Screen.height - bounds.height));
-            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.3");
+            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.4");
         }
 
         private void Draw(int id)
@@ -116,7 +134,7 @@ namespace Aurora.PrivateRailway
             for (int i=0; i<3; i++)
             {
                 int amount = i==0 ? 410 : i==1 ? 390 : 350;
-                if (GUI.Button(new Rect(15+i*132,84,126,26), amount.ToString())) session = new Hearing(amount);
+                if (GUI.Button(new Rect(15+i*132,84,126,26), amount.ToString())) { ClearRoute(); session = new Hearing(amount); }
             }
             var s = session;
             GUI.Label(new Rect(15,115,400,24), $"Budget {s.Budget}     Reserved {s.Reserved}     Available {s.Budget-s.Reserved}");
@@ -135,9 +153,12 @@ namespace Aurora.PrivateRailway
             GUI.enabled = enabled && s.Open && p != null && p.Passes;
             if (GUI.Button(new Rect(15,260,191,32),"Approve")) s.Decide(true);
             GUI.enabled = enabled && s.Open && p != null;
-            if (GUI.Button(new Rect(214,260,191,32),"Reject")) s.Decide(false);
+            if (GUI.Button(new Rect(214,260,191,32),"Reject")) { s.Decide(false); ClearRoute(); }
             GUI.enabled = enabled;
-            GUI.Label(new Rect(15,305,400,45),"Demo only. No construction or city spending.\nBudget buttons restart the hearing. Decisions are not saved.");
+            if (GUI.Button(new Rect(15,301,190,28), "Preview at camera")) { requested = true; points = null; }
+            if (GUI.Button(new Rect(215,301,190,28), "Clear preview")) { ClearRoute(); }
+            GUI.Label(new Rect(15,332,400,24), note);
+            GUI.Label(new Rect(15,366,400,45),"Demo only. No construction or city spending.\nBudget buttons restart the hearing. Decisions are not saved.");
             GUI.DragWindow(new Rect(0,0,380,25));
         }
     }
