@@ -2,7 +2,7 @@
 
 Branch: `feature/private-railway-preview-spike`
 Status: **spike.** Offline domain loop plus an in-game ghost-preview overlay
-(compile-unverified, see below). Nothing constructs anything yet. All numbers
+(compile-verified 2026-12-28, see below; not yet verified in game). Nothing constructs anything yet. All numbers
 and formulas are transparent spike illustrations, not balance decisions.
 
 > **Two lines of work exist — read this first.** On 2026-12-28 the user
@@ -15,7 +15,8 @@ and formulas are transparent spike illustrations, not balance decisions.
 > of this repo: it has real parcel selection, tenders and in-game ghost
 > outlines, none of which exist here yet. This repo spike is the offline
 > domain layer (proposal generator/review/consent) plus a route/station/
-> depot ghost overlay waiting to be compile-verified and aligned with the
+> depot ghost overlay, compile-verified against the user's CS2 1.7.0f1
+> Managed DLLs, waiting to be verified in game and aligned with the
 > local build. **Next step before more features: sync the user's local 0.0.6
 > source into this repo** so the two lines merge instead of diverging. The
 > user's Windows machine already has the toolchain (Unity Editor
@@ -176,9 +177,15 @@ removes it. If the build fails on overlay API names, the fix belongs in
 - **No real parcel layer.** Land acquisition is aggregate ratios, not a
   cadastre of owned parcels derived from zoning cells/buildings.
 - **No in-game UI.** The review panel exists only as MCP tool JSON.
-- **C# model is a mirror, not yet used** by any bridge system, and was not
-  compiled in the environment where this spike was written (no CS2 install /
-  no `Game.dll` there). It has no Game/Unity references by design.
+- **C# model is a mirror, not yet used** by any bridge system. It has no
+  Game/Unity references by design.
+- **Compile verified (2026-12-28).** The bridge (including the ghost
+  preview overlay) builds cleanly: `dotnet build CS2MCP.Bridge -c Release
+  -p:SkipDeploy=true` with .NET SDK 9.0.321 against the Managed DLLs from
+  the user's CS2 1.7.0f1 install (`H:\SteamLibrary\steamapps\common\
+  Cities Skylines II`), 0 warnings, 0 errors, producing `CS2MCP.dll`
+  (561,664 bytes). **Not yet verified in game**: overlay rendering,
+  y-offset behaviour and MCP-to-bridge round trip still need a live test.
 
 ## Suggested next steps
 
