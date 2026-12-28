@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <LangVersion>9.0</LangVersion>
-    <Version>0.0.4</Version>
+    <Version>0.0.5</Version>
     <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
     <GamePath Condition="'$(GamePath)' == ''">$(CS2_PATH)</GamePath>
     <GamePath Condition="'$(GamePath)' == ''">$(CSII_INSTALLATIONPATH)</GamePath>
@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="Colossal.Mathematics" HintPath="$(Managed)\Colossal.Mathematics.dll" Private="false" />
     <Reference Include="Game" HintPath="$(Managed)\Game.dll" Private="false" />
     <Reference Include="Unity.Entities" HintPath="$(Managed)\Unity.Entities.dll" Private="false" />
     <Reference Include="Unity.Collections" HintPath="$(Managed)\Unity.Collections.dll" Private="false" />

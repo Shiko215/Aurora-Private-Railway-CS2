@@ -70,4 +70,19 @@ namespace Aurora.PrivateRailway
             Decision = approve ? "Approved" : "Rejected";
         }
     }
+
+    // A new preview allocates a new point array even at the same camera position.
+    public sealed class TrialPermit
+    {
+        private object checkedRoute;
+        public bool Valid(object route) => route != null && ReferenceEquals(checkedRoute,route);
+        public void Clear() => checkedRoute = null;
+        public void Pass(object route) => checkedRoute = route;
+        public bool Consume(object route)
+        {
+            bool pass = Valid(route);
+            Clear();
+            return pass;
+        }
+    }
 }

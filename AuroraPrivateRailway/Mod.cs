@@ -6,7 +6,7 @@ using Unity.Entities;
 using UnityEngine;
 using UnityEngine.Scripting;
 
-[assembly: System.Reflection.AssemblyVersion("0.0.4.0")]
+[assembly: System.Reflection.AssemblyVersion("0.0.5.0")]
 namespace Aurora.PrivateRailway
 {
     public sealed class Mod : IMod
@@ -17,8 +17,9 @@ namespace Aurora.PrivateRailway
         public void OnLoad(UpdateSystem updates)
         {
             Active = true;
+            updates.UpdateAt<TrialTool>(SystemUpdatePhase.ToolUpdate);
             updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
-            Log.Info("Aurora Private Railway 0.0.4 loaded");
+            Log.Info("Aurora Private Railway 0.0.5 loaded");
         }
 
         internal static void Close()
@@ -90,6 +91,12 @@ namespace Aurora.PrivateRailway
             if (manager.gameMode != GameMode.Game) { Mod.Close(); return; }
             if (Mod.View == null) Attach();
             Mod.View.Refresh(terrain, cameras.activeCamera);
+            if (Mod.View.queued)
+            {
+                Mod.View.queued = false;
+                var tool = World.GetOrCreateSystemManaged<TrialTool>();
+                Mod.View.Dispatch(tool);
+            }
             if (UnityEngine.Time.realtimeSinceStartup < next) return;
             next = UnityEngine.Time.realtimeSinceStartup + 3f;
             Mod.View.Stats = $"Stops {stops.CalculateEntityCount()}   Track tags {tracks.CalculateEntityCount()}   All depots {depots.CalculateEntityCount()}";
@@ -108,7 +115,7 @@ namespace Aurora.PrivateRailway
     {
         internal string Stats = "Reading city...";
         private Hearing session = new Hearing(410);
-        private Rect bounds = new Rect(24, 135, 424, 424);
+        private Rect bounds = new Rect(24, 135, 424, 490);
         private bool expanded;
 
         [Preserve]
@@ -118,16 +125,18 @@ namespace Aurora.PrivateRailway
             if (Event.current.type == EventType.Repaint) DrawRoute();
             if (!expanded)
             {
-                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.4")) expanded = true;
+                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.5")) expanded = true;
                 return;
             }
             bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, Screen.width - bounds.width));
             bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, Screen.height - bounds.height));
-            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.4");
+            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.5");
         }
 
         private void Draw(int id)
         {
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && !busy;
             if (GUI.Button(new Rect(386, 3, 30, 22), "X")) expanded = false;
             GUI.Label(new Rect(15,30,400,24), "LIVE CITY   /   " + Stats);
             GUI.Label(new Rect(15,58,400,24), "TOYOKAWA DEMO    /    New budget (100M JPY)");
@@ -154,11 +163,13 @@ namespace Aurora.PrivateRailway
             if (GUI.Button(new Rect(15,260,191,32),"Approve")) s.Decide(true);
             GUI.enabled = enabled && s.Open && p != null;
             if (GUI.Button(new Rect(214,260,191,32),"Reject")) { s.Decide(false); ClearRoute(); }
-            GUI.enabled = enabled;
-            if (GUI.Button(new Rect(15,301,190,28), "Preview at camera")) { requested = true; points = null; }
+            GUI.enabled = enabled && s.Decision != "Rejected";
+            if (GUI.Button(new Rect(15,301,190,28), "Preview at camera")) { ClearRoute(); requested = true; }
             if (GUI.Button(new Rect(215,301,190,28), "Clear preview")) { ClearRoute(); }
+            GUI.enabled = enabled;
             GUI.Label(new Rect(15,332,400,24), note);
-            GUI.Label(new Rect(15,366,400,45),"Demo only. No construction or city spending.\nBudget buttons restart the hearing. Decisions are not saved.");
+            DrawTrial();
+            GUI.enabled = wasEnabled;
             GUI.DragWindow(new Rect(0,0,380,25));
         }
     }

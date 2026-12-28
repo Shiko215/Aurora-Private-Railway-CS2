@@ -17,6 +17,8 @@ namespace Aurora.PrivateRailway
 
         private void ClearRoute()
         {
+            permit.Clear();
+            result = "";
             requested = anchored = false;
             points = null;
             note = "Preview off";
@@ -100,7 +102,7 @@ namespace Aurora.PrivateRailway
                     {
                         var d = pos-prev;
                         GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg, prev);
-                        GUI.color = color;
+                        GUI.color = i > 28 && i <= 32 && !session.Open ? Color.yellow : color;
                         GUI.DrawTexture(new Rect(prev.x,prev.y-2,d.magnitude+1,4),Texture2D.whiteTexture);
                         GUI.matrix = saved;
                     }

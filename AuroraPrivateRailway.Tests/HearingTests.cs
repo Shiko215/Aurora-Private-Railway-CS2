@@ -6,6 +6,16 @@ public static class HearingTests
     static void Check(bool pass) { if (!pass) throw new Exception("Hearing assertion failed"); }
     public static void Main()
     {
+        var permit = new TrialPermit();
+        object first = new object(), moved = new object();
+        Check(!permit.Valid(null) && !permit.Consume(first));
+        permit.Pass(first);
+        Check(!permit.Consume(moved) && !permit.Valid(first));
+        permit.Pass(first);
+        permit.Clear();
+        Check(!permit.Valid(first));
+        permit.Pass(moved);
+        Check(permit.Consume(moved) && !permit.Consume(moved));
         var h = new Hearing(410);
         var direct = h.Current;
         Check(direct.Lateral(30) == 0);
