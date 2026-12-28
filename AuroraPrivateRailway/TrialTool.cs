@@ -97,21 +97,37 @@ namespace Aurora.PrivateRailway
             edits = GetEntityQuery(ComponentType.ReadOnly<Temp>(),ComponentType.Exclude<Deleted>());
         }
 
-        private Entity FindTrack()
+        private Entity FindTrack(out string failure)
         {
             var registry = World.GetOrCreateSystemManaged<PrefabSystem>();
             Entity choice = Entity.Null;
+            prefab = null;
+            int trains = 0, locked = 0, unresolved = 0;
             using var items = tracks.ToEntityArray(Allocator.Temp);
             foreach (var e in items)
             {
-                if (EntityManager.GetComponentData<TrackData>(e).m_TrackType != TrackTypes.Train ||
-                    EntityManager.HasComponent<Game.Prefabs.Locked>(e) ||
-                    !registry.TryGetPrefab<PrefabBase>(e,out var candidate)) continue;
-                if (candidate.name != "Double Train Track" && candidate.name != "Twoway Train Track") continue;
+                if (EntityManager.GetComponentData<TrackData>(e).m_TrackType != TrackTypes.Train) continue;
+                trains++;
+                if (!registry.TryGetPrefab<PrefabBase>(e,out var candidate) || candidate == null)
+                {
+                    unresolved++;
+                    continue;
+                }
+                var name = candidate.name;
+                if (name != "Double Train Track" && name != "Twoway Train Track") continue;
+                bool hasLock = EntityManager.HasComponent<Game.Prefabs.Locked>(e);
+                bool isLocked = hasLock && EntityManager.IsComponentEnabled<Game.Prefabs.Locked>(e);
+                Mod.Log.Info($"Track {name}: hasLocked={hasLock}, enabled={isLocked}");
+                if (isLocked) { locked++; continue; }
+                if (choice != Entity.Null && name != "Double Train Track") continue;
                 choice = e;
                 prefab = candidate;
-                if (candidate.name == "Double Train Track") break;
             }
+            Mod.Log.Info($"Track scan: total={items.Length} trains={trains} unresolved={unresolved} locked={locked} selected={prefab?.name}");
+            failure = locked > 0 ? "Vanilla track locked. Unlock trains in city progression." :
+                trains == 0 ? "No active train prefabs. See track scan log." :
+                unresolved > 0 ? "Train prefab lookup failed. See track scan log." :
+                "No supported vanilla track name. See track scan log.";
             return choice;
         }
 
@@ -119,9 +135,9 @@ namespace Aurora.PrivateRailway
         {
             if (phase != Phase.Idle || m_ToolSystem.activeTool != m_DefaultToolSystem)
             { view.Done("Close other tools and retry."); return; }
-            asset = FindTrack();
-            if (asset == Entity.Null || (commit && expected != asset))
-            { view.Done("No matching unlocked vanilla train track. Check again."); return; }
+            asset = FindTrack(out var failure);
+            if (asset == Entity.Null) { view.Done(failure); return; }
+            if (commit && expected != asset) { view.Done("Track changed. Run Check again."); return; }
             var heights = World.GetOrCreateSystemManaged<TerrainSystem>().GetHeightData(true);
             var water = World.GetOrCreateSystemManaged<WaterSystem>().GetSurfaceData(out var dependency);
             dependency.Complete();

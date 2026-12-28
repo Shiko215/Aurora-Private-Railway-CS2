@@ -1,10 +1,14 @@
-# Aurora Private Railway 0.0.5 · CS2 開發測試版
+# Aurora Private Railway 0.0.5.1 · CS2 開發測試版
 
 關閉遊戲後，用 Win + R 開啟以下資料夾。若 Mods 不存在，先建立該資料夾。
 
     %USERPROFILE%\AppData\LocalLow\Colossal Order\Cities Skylines II\Mods
 
 將壓縮檔內的 AuroraPrivateRailway 資料夾複製進去。確認結果為 Mods\AuroraPrivateRailway\AuroraPrivateRailway.dll。毋須 Node.js、CS2MCP 或 Git。移除時先關閉遊戲，再移走該 Mod 資料夾。
+
+## 0.0.5.1 修正
+
+檢查 Locked 是否啟用，保留城市解鎖要求。若仍未能選用鐵路，請查看 AuroraPrivateRailway.log 的 Track scan 及 enabled 記錄。
 
 ## 原生軌道試建（未實機驗證）
 
@@ -22,7 +26,7 @@
 
 ## 實機驗收
 
-1. 啟動遊戲並載入測試城市。留意畫面左上方 Aurora Railway 0.0.5 按鈕。按下後可拖動標題，按 X 收起。
+1. 啟動遊戲並載入測試城市。留意畫面左上方 Aurora Railway 0.0.5.1 按鈕。按下後可拖動標題，按 X 收起。
 2. LIVE CITY 每三秒讀取 TrainStop、TrainTrack 和 TransportDepot 的 ECS 實體數目。排除已刪除及臨時實體。站點數可能包含多個月台，軌道標記數不代表公里數，車廠涵蓋所有交通類別。
 3. TOYOKAWA DEMO 使用虛構地塊及三條預設走線。預算按鈕會重開會議，單位為億日圓。選 390，勾選 Protect shrine，應選北田。再勾 Compensate shops，應改選南岸。按 Approve 後預留 362，餘額 28。
 4. 選 350，同時勾選兩項，應暫停提案並禁止批准。取消補償後應恢復南岸提案。按 Reject 不應預留資金。
@@ -30,7 +34,7 @@
 
 這是英文 Unity IMGUI 測試介面。遊戲資料只用於統計及地形投影，未接入實際選線。BUILD 會嘗試改動城市，可能扣除市庫資金。請用測試存檔。已對 Steam build 26983845 的遊戲組件編譯，未驗證實機載入。
 
-DLL SHA-256  699730FEC3C12E49E085F97C46B9C6107BE5EC54D4C4DBA42AC915BD6C8F7B8F
+DLL SHA-256  7398289A6B92B738E596F65544D3D6E080787F268B29D9FEDBA57F58BE284BA9
 
 ## 原始碼
 

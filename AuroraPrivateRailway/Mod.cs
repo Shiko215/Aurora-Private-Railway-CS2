@@ -6,7 +6,7 @@ using Unity.Entities;
 using UnityEngine;
 using UnityEngine.Scripting;
 
-[assembly: System.Reflection.AssemblyVersion("0.0.5.0")]
+[assembly: System.Reflection.AssemblyVersion("0.0.5.1")]
 namespace Aurora.PrivateRailway
 {
     public sealed class Mod : IMod
@@ -19,7 +19,7 @@ namespace Aurora.PrivateRailway
             Active = true;
             updates.UpdateAt<TrialTool>(SystemUpdatePhase.ToolUpdate);
             updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
-            Log.Info("Aurora Private Railway 0.0.5 loaded");
+            Log.Info("Aurora Private Railway 0.0.5.1 loaded");
         }
 
         internal static void Close()
@@ -125,12 +125,12 @@ namespace Aurora.PrivateRailway
             if (Event.current.type == EventType.Repaint) DrawRoute();
             if (!expanded)
             {
-                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.5")) expanded = true;
+                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.5.1")) expanded = true;
                 return;
             }
             bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, Screen.width - bounds.width));
             bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, Screen.height - bounds.height));
-            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.5");
+            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.5.1");
         }
 
         private void Draw(int id)
