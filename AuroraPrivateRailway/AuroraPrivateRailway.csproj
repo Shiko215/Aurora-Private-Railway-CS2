@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net472</TargetFramework>
     <LangVersion>9.0</LangVersion>
-    <Version>0.0.5.1</Version>
+    <Version>0.0.6</Version>
     <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
     <GamePath Condition="'$(GamePath)' == ''">$(CS2_PATH)</GamePath>
     <GamePath Condition="'$(GamePath)' == ''">$(CSII_INSTALLATIONPATH)</GamePath>

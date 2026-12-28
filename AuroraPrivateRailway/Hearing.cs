@@ -85,4 +85,43 @@ namespace Aurora.PrivateRailway
             return pass;
         }
     }
+
+    // Prices are in city currency. Sales are immutable and balances replay from the journal.
+    public sealed class LandBook
+    {
+        public const int Limit = 256;
+        public const int Side = 128;
+        public static readonly string[] Companies = {"Toyokawa","Tokai Express","Suruga"};
+        public static readonly string[] Plans = {"Station + housing","Station + retail","Depot + industry"};
+        public readonly int[] Funds = {3200000,3600000,3000000};
+        public readonly System.Collections.Generic.List<Sale> Sales = new System.Collections.Generic.List<Sale>();
+        public int Total { get; private set; }
+        public struct Sale { public int X,Z,Buyer,Price; }
+        public int Find(int x,int z) => Sales.FindIndex(s => s.X==x && s.Z==z);
+        public static int Grid(float position) => (int)Math.Floor(position/Side);
+        public static int Value(int x,int z) => 96000 + (int)(Math.Abs(31L*x+17L*z)%17)*4000;
+        public static int Offer(int x,int z,int buyer)
+        {
+            int premium = (int)(Math.Abs(13L*x-7L*z+buyer*11)%31);
+            return Value(x,z)*(100+premium)/100;
+        }
+        public bool Record(int x,int z,int buyer,int price)
+        {
+            if (Sales.Count>=Limit || buyer<0 || buyer>=Funds.Length || price<=0 ||
+                price>Funds[buyer] || Find(x,z)>=0 || x < -1024 || x > 1024 ||
+                z < -1024 || z > 1024) return false;
+            Sales.Add(new Sale { X=x, Z=z, Buyer=buyer, Price=price });
+            Total+=price;
+            Funds[buyer]-=price;
+            return true;
+        }
+        public LandBook CopyWith(int x,int z,int buyer,int price)
+        {
+            if (buyer<0 || buyer>=Funds.Length || price!=Offer(x,z,buyer)) return null;
+            var copy=new LandBook();
+            foreach(var s in Sales)
+                if(!copy.Record(s.X,s.Z,s.Buyer,s.Price)) return null;
+            return copy.Record(x,z,buyer,price) ? copy : null;
+        }
+    }
 }

@@ -6,7 +6,7 @@ using Unity.Entities;
 using UnityEngine;
 using UnityEngine.Scripting;
 
-[assembly: System.Reflection.AssemblyVersion("0.0.5.1")]
+[assembly: System.Reflection.AssemblyVersion("0.0.6.0")]
 namespace Aurora.PrivateRailway
 {
     public sealed class Mod : IMod
@@ -19,7 +19,7 @@ namespace Aurora.PrivateRailway
             Active = true;
             updates.UpdateAt<TrialTool>(SystemUpdatePhase.ToolUpdate);
             updates.UpdateAt<RailwaySystem>(SystemUpdatePhase.UIUpdate);
-            Log.Info("Aurora Private Railway 0.0.5.1 loaded");
+            Log.Info("Aurora Private Railway 0.0.6 loaded");
         }
 
         internal static void Close()
@@ -46,6 +46,7 @@ namespace Aurora.PrivateRailway
         protected override void OnCreate()
         {
             base.OnCreate();
+            InitLand();
             terrain = World.GetOrCreateSystemManaged<Game.Simulation.TerrainSystem>();
             cameras = World.GetOrCreateSystemManaged<Game.Rendering.CameraUpdateSystem>();
             Mod.Log.Info("Railway system initialized");
@@ -91,6 +92,7 @@ namespace Aurora.PrivateRailway
             if (manager.gameMode != GameMode.Game) { Mod.Close(); return; }
             if (Mod.View == null) Attach();
             Mod.View.Refresh(terrain, cameras.activeCamera);
+            ProcessLand(Mod.View);
             if (Mod.View.queued)
             {
                 Mod.View.queued = false;
@@ -115,22 +117,22 @@ namespace Aurora.PrivateRailway
     {
         internal string Stats = "Reading city...";
         private Hearing session = new Hearing(410);
-        private Rect bounds = new Rect(24, 135, 424, 490);
+        private Rect bounds = new Rect(24, 135, 424, 532);
         private bool expanded;
 
         [Preserve]
         private void OnGUI()
         {
             if (Mod.View != this) return;
-            if (Event.current.type == EventType.Repaint) DrawRoute();
+            if (Event.current.type == EventType.Repaint) { if (landTab) DrawPlots(); else DrawRoute(); }
             if (!expanded)
             {
-                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.5.1")) expanded = true;
+                if (GUI.Button(new Rect(18, 125, 180, 30), "Aurora Railway  0.0.6")) expanded = true;
                 return;
             }
             bounds.x = Mathf.Clamp(bounds.x, 0, Mathf.Max(0, Screen.width - bounds.width));
             bounds.y = Mathf.Clamp(bounds.y, 0, Mathf.Max(0, Screen.height - bounds.height));
-            bounds = GUI.Window(GetInstanceID(), bounds, Draw, "AURORA   /   PRIVATE RAILWAY     0.0.5.1");
+            bounds = GUI.Window(GetInstanceID(), bounds, Tabs, "AURORA   /   PRIVATE RAILWAY     0.0.6");
         }
 
         private void Draw(int id)

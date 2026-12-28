@@ -1,4 +1,4 @@
-# Aurora Private Railway 0.0.5.1 · CS2 開發測試版
+# Aurora Private Railway 0.0.6 · CS2 開發測試版
 
 關閉遊戲後，用 Win + R 開啟以下資料夾。若 Mods 不存在，先建立該資料夾。
 
@@ -6,7 +6,18 @@
 
 將壓縮檔內的 AuroraPrivateRailway 資料夾複製進去。確認結果為 Mods\AuroraPrivateRailway\AuroraPrivateRailway.dll。毋須 Node.js、CS2MCP 或 Git。移除時先關閉遊戲，再移走該 Mod 資料夾。
 
-## 0.0.5.1 修正
+## 土地交易
+
+請在獨立測試存檔使用。普通資金模式的 SELL 會直接增加市庫，無限金錢模式只更新交易帳。遊戲內存檔及市庫入帳尚待實測。不要在停用模組後覆寫需要保留業權的存檔。
+
+1. 打開 Land sales。俯視市內已購地圖格的中央，按 Select 128 m x 128 m plot at crosshair。黃框標示所選網格，地段須落在同一已購圖格內。
+2. 檢查報價、計劃及買方現金。選一家公司後按 SELL 確認，或按 Decline 取消。報價以地段座標和公司代號計算，單位是遊戲貨幣。
+3. 核對綠框、Owner、Paid、Proceeds 和買方餘額。同地段不可重售。普通模式可暫停模擬核對收入。
+4. 另存新檔並重載，按 Review next sold parcel 核對成交。此按鈕切換所選地段，不會移動鏡頭。保存上限 256 筆。若結果不符，請保留原存檔並查看 Logs\\AuroraPrivateRailway.log 的 Sold 和 Restored 紀錄。
+
+業權只在模組內生效。未檢查地面有沒有建築、河道或道路，不會轉移原版圖格、阻止玩家建設或自動開發物業。私鐵計劃是示範用途。Rail trial 是獨立試驗，預算與土地交易分開。
+
+## 鐵路試驗鎖定判斷
 
 檢查 Locked 是否啟用，保留城市解鎖要求。若仍未能選用鐵路，請查看 AuroraPrivateRailway.log 的 Track scan 及 enabled 記錄。
 
@@ -26,7 +37,7 @@
 
 ## 實機驗收
 
-1. 啟動遊戲並載入測試城市。留意畫面左上方 Aurora Railway 0.0.5.1 按鈕。按下後可拖動標題，按 X 收起。
+1. 啟動遊戲並載入測試城市。留意畫面左上方 Aurora Railway 0.0.6 按鈕。按下後可拖動標題，按 X 收起。
 2. LIVE CITY 每三秒讀取 TrainStop、TrainTrack 和 TransportDepot 的 ECS 實體數目。排除已刪除及臨時實體。站點數可能包含多個月台，軌道標記數不代表公里數，車廠涵蓋所有交通類別。
 3. TOYOKAWA DEMO 使用虛構地塊及三條預設走線。預算按鈕會重開會議，單位為億日圓。選 390，勾選 Protect shrine，應選北田。再勾 Compensate shops，應改選南岸。按 Approve 後預留 362，餘額 28。
 4. 選 350，同時勾選兩項，應暫停提案並禁止批准。取消補償後應恢復南岸提案。按 Reject 不應預留資金。
@@ -34,7 +45,7 @@
 
 這是英文 Unity IMGUI 測試介面。遊戲資料只用於統計及地形投影，未接入實際選線。BUILD 會嘗試改動城市，可能扣除市庫資金。請用測試存檔。已對 Steam build 26983845 的遊戲組件編譯，未驗證實機載入。
 
-DLL SHA-256  7398289A6B92B738E596F65544D3D6E080787F268B29D9FEDBA57F58BE284BA9
+DLL SHA-256  F7B2A5EEE56B778851F84BF5C0F1CE437D245907A4538030DB02C14D546E2EE9
 
 ## 原始碼
 
