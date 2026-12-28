@@ -137,11 +137,9 @@ loading another save) removes it completely.
   OverlayRenderSystem and Game/Rendering/Buffer). Registered at
   `SystemUpdatePhase.Rendering` so it submits with the game's overlay
   renderers.
-- **Compile-unverified**: written on a machine with no dotnet and no CS2
-  `Game.dll`. Static checks only (usings against csproj references and
-  existing repo precedent, e.g. `Unity.Jobs` already used by tool systems).
-  Whether overlay lines keep their y offset or are projected flat onto
-  terrain is also unverified in-game.
+- Compile-verified 2026-12-28 (see below). Whether overlay lines keep
+  their y offset or are projected flat onto terrain is still unverified
+  in-game.
 
 ### Verify on Windows (user machine, toolchain already installed)
 
@@ -161,6 +159,42 @@ route ghost entering from the map boundary; `cs2_private_railway_ghost_clear`
 removes it. If the build fails on overlay API names, the fix belongs in
 `PrivateRailwayGhostPreviewSystem.cs` only.
 
+## In-game review panel (this spike)
+
+The stakeholder-review panel now exists in game, drawn with Unity IMGUI
+(`PrivateRailwayReviewPanel`, a MonoBehaviour hosted like
+`ScreenshotRunner`; created by `PrivateRailwayReviewUISystem` at
+`SystemUpdatePhase.UIUpdate`). IMGUI is the least invasive route — no
+cohtml/Game.UI assets — and matches the user's local 0.0.6 land-office
+panel. Labels are English because the default IMGUI font has no CJK
+glyphs. Two new csproj references: `UnityEngine.IMGUIModule` and
+`UnityEngine.InputLegacyModule` (both ship in the game's Managed folder).
+
+- **Toggle: Ctrl+Shift+P** (no vanilla CS2 binding uses this chord).
+- The demo proposal is generated in C# (`PrivateRailwayReview.
+  CreateDemoProposal`, mirroring the TS formulas), so the panel works
+  without the MCP server: Aurora Electric Railway (demo), five stations
+  entering from the north boundary gateway, depot beyond the terminus.
+- Panel shows company, version/status, route length, stations with
+  distance/fare/entrances, depot area, headways, cost breakdown (civil
+  works, stations, depot, land acquisition, clearing compensation,
+  rolling stock, mitigation, total), parcels secured, affected
+  households/shops, and the dual consent ratios with pass/fail reason.
+- Buttons: **Show ghost / Clear ghost** (drives the existing overlay
+  system), **Reset demo**, **Approve**, **Approve with conditions**
+  (checked conditions are imposed first), **Request revision** (checked
+  conditions produce the next version plus a diff summary in the review
+  log; the ghost refreshes if showing), **Reject** (also clears ghost).
+- Owner consent starts at 61.0% (below 2/3) while land area is 72.0%, so
+  both Approve buttons start disabled with the reason shown. A revision
+  round raises owner consent by 8 points (spike negotiation rule), which
+  unlocks approval — the full blocked → revised → approvable loop is
+  visible in one sitting.
+- Compile-verified 2026-12-28 (0 warnings, 0 errors, same VM setup as
+  below). **Not yet verified in game**: panel rendering, the Ctrl+Shift+P
+  chord against the game's input handling, IMGUI mouse interaction over
+  the cohtml UI, and ghost display from the panel button.
+
 ## What is NOT done (honest list)
 
 - **Not merged with the local 0.0.6 build** (land office, parcel selection,
@@ -176,9 +210,12 @@ removes it. If the build fails on overlay API names, the fix belongs in
   restart. Persisting proposal + parcel ownership in the save is unstarted.
 - **No real parcel layer.** Land acquisition is aggregate ratios, not a
   cadastre of owned parcels derived from zoning cells/buildings.
-- **No in-game UI.** The review panel exists only as MCP tool JSON.
-- **C# model is a mirror, not yet used** by any bridge system. It has no
-  Game/Unity references by design.
+- **Panel is a demo, not the meeting.** One hard-coded demo proposal, no
+  stakeholder list/objections in the panel yet, no link to MCP-generated
+  proposals or to parcels/tenders.
+- **C# model is a mirror.** `PrivateRailwayProposal.cs` still has no
+  Game/Unity references by design; the panel and review logic sit on top
+  of it.
 - **Compile verified (2026-12-28).** The bridge (including the ghost
   preview overlay) builds cleanly: `dotnet build CS2MCP.Bridge -c Release
   -p:SkipDeploy=true` with .NET SDK 9.0.321 against the Managed DLLs from

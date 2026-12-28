@@ -55,6 +55,25 @@ namespace CS2MCP
         public StructureType Structure;
     }
 
+    public sealed class ProposalBuilding
+    {
+        public string Kind;
+        public float X;
+        public float Z;
+        public int Floors = 1;
+        public float FootprintSquareMeters;
+    }
+
+    /// <summary>Preset conditions the review chair can impose (mirrors the TS union).</summary>
+    public enum ReviewCondition
+    {
+        StationShift,
+        ElevatedInsteadOfLevelCrossing,
+        DepotNoiseMitigation,
+        FareCap,
+        AddStationEntrance,
+    }
+
     public sealed class LandAcquisition
     {
         public int ParcelsTotal;
@@ -84,6 +103,12 @@ namespace CS2MCP
         public int PeakHeadwayMinutes = 5;
         public int OffPeakHeadwayMinutes = 10;
         public LandAcquisition Land = new LandAcquisition();
+        /// <summary>Review conditions already imposed (see ReviewCondition).</summary>
+        public readonly List<ReviewCondition> AppliedConditions = new List<ReviewCondition>();
+        /// <summary>Occupied premises inside the acquisition footprint (spike figures).</summary>
+        public int AffectedHouseholds;
+        public int AffectedShops;
+        public readonly List<ProposalBuilding> Buildings = new List<ProposalBuilding>();
     }
 
     public static class PrivateRailwayRules

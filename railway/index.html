@@ -1,0 +1,72 @@
+<!doctype html><html lang="zh-HK"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>沿線審議 • 豊川本線</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f1e9;color:#153e37;font:16px/1.65 system-ui;margin:5vw auto;padding:0 4vw;max-width:1120px}header,footer{font-size:13px;letter-spacing:1px}h1{margin:10px 0 22px}main{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}section,aside{background:#fff;border-radius:14px;padding:20px}svg{width:100%;font:bold 17px system-ui;fill:#153e37}button{cursor:pointer;color:inherit;font:inherit;border:1px solid #c1cfc8;border-radius:7px;background:white;padding:9px 12px;margin:5px 3px 5px 0}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true],#approve{background:#155b4e;color:white}h2{margin:0}b{font-size:22px}#diff{color:#984419}footer{margin-top:20px}#ledger{font-size:14px}summary{cursor:pointer} @media(max-width:760px){main{grid-template-columns:1fr}}
+table{width:100%;font-size:14px;border-collapse:collapse}td,th{text-align:right;padding:8px 3px;border-bottom:1px solid #ddd}td:first-child,th:first-child{text-align:left}tr.selected{background:#def1df}select{font:inherit;padding:6px;color:inherit}#company{margin-bottom:16px}small{display:block;margin:8px 0;color:#47635b}
+</style>
+<header>AURORA　/　PRIVATE RAILWAY　　 01　土地持份者會議</header>
+<h1>豊川本線　沿線審議</h1>
+<div id="company">豊川電氣鐵道　<label>資金上限 <select id="budget"><option>410</option><option>390</option><option>350</option></select> 億日圓</label>　<span id="balance"></span><small>更改資金上限會重新開局。公司按預期淨收益排序，業主同意比例決定能否批准。</small></div>
+<main><section>
+<svg viewBox="0 0 580 340" role="img" aria-label="豊川本線候選走線示意圖">
+<defs><pattern id="grid" width="46" height="46" patternUnits="userSpaceOnUse"><path d="M46 0H0V46" fill="none" stroke="#d4dfd1" stroke-width="2"/></pattern></defs>
+<rect width="580" height="340" fill="#edf1e5"/><rect width="580" height="340" fill="url(#grid)"/>
+<path d="M180 0Q150 170 245 340" stroke="#acd9e0" stroke-width="26" fill="none"/>
+<rect x="296" y="34" width="140" height="85" fill="#cfdfb2"/><text x="329" y="62">北田農地</text>
+<rect x="305" y="155" width="118" height="92" fill="#f4cbbb"/><text x="327" y="231">豊川神社</text>
+<rect x="204" y="146" width="90" height="84" fill="#ebdcae"/><text x="221" y="170">商店街</text>
+<rect x="300" y="260" width="130" height="72" fill="#cedbe1"/><text x="319" y="319">南岸工業區</text>
+<g id="ghost"><path id="track" fill="none" stroke="#007965" stroke-width="8" stroke-dasharray="13 4"/>
+<g stroke="#153e37" fill="white" stroke-width="4"><circle cx="95" cy="190" r="9"/><circle cx="245" cy="190" r="9"/><circle id="station" cx="365" cy="190" r="9"/><circle cx="515" cy="190" r="9"/></g></g>
+<text x="12" y="165">都心方面</text><text x="64" y="226">豊川口</text><text x="218" y="262">豊川村</text><text x="482" y="228">新城</text>
+</svg>
+<table><caption>公司選線評估（億日圓）</caption><thead><tr><th>方案</th><th>造價</th><th>淨收益</th><th>評估</th></tr></thead><tbody id="ranking"></tbody></table><small id="formula"></small>
+<p id="alignment"></p><details open><summary>受影響地塊及業主意向</summary><div id="ledger"></div></details>
+</section><aside><h2 id="title"></h2><div id="metrics"></div>
+<button id="protect">繞開神社</button><button id="compensate">補償商戶</button>
+<p id="diff"></p><p id="status" aria-live="polite"></p>
+<button id="approve">批准</button><button id="reject">拒絕</button><button id="reset">重新審議</button>
+</aside></main>
+<footer>離線玩法測試　／　虛構地圖及估算數據　／　批准只記錄本頁決定，重新整理會重設。未連接遊戲。</footer>
+<script src="review.js"></script>
+<script>
+const el=id=>document.getElementById(id);
+const start=()=>review(Number(el("budget").value));
+let r=start();
+const signed=n=>n>0?"+"+n:String(n);
+function render(){
+ const {budget,options}=r.round;
+ const p=r.current, old=r.previous, closed=r.status!=="pending";
+ const rejected=r.status==="rejected";
+ el("balance").textContent="已預留 "+r.reserved+" 億　可用 "+(budget-r.reserved)+" 億";
+ el("title").textContent=(p?p.name:"暫無可行方案")+" · v"+r.version;
+ el("ranking").innerHTML=options.map(c=>{
+   const label=c.reason||(c===p?(rejected?"已撤回":"首選"):"備選");
+   return '<tr class="'+(c===p&&!rejected?"selected":"")+'"><td>'+c.name+'</td><td>'+c.cost+'</td><td>'+c.value+'</td><td>'+label+'</td></tr>';
+ }).join("");
+ el("formula").textContent=p?"預期淨收益 = 營運 "+p.transit+" + 物業 "+p.property+" − 造價 "+p.cost+" − 延誤風險 "+p.risk+" 億":"";
+ el("metrics").innerHTML=p?'<p><b>'+p.cost+' 億日圓</b>　工期 '+p.months+' 個月</p>業主同意　'+p.votes+' / '+p.owners+' 人<br>面積同意　'+p.agreed+' / '+p.total+' m²<p>兩項均須達到 ⅔</p>':"";
+ el("ghost").style.display=rejected||!p?"none":"";
+ if(p){
+   el("track").setAttribute("d","M0 190H245L305 "+p.y+"H425L485 190H515");
+   el("station").setAttribute("cy",p.y);
+ }
+ el("alignment").textContent=rejected?"已撤回走線":!p?"公司暫停提交。":p.id==="direct"?"原線穿過神社，業主拒售。":"保留神社，改經"+p.site.owner+"土地。";
+ el("ledger").innerHTML=p?p.parcels.map(a=>a.id+"　"+a.owner+"　"+a.area+" m²　"+(p.supporters.has(a.owner)?"同意":"反對")).join("<br>"):"";
+ for(const key of ["protect","compensate"]){
+   el(key).setAttribute("aria-pressed",String(r.round[key]));
+   el(key).disabled=closed;
+ }
+ el("approve").disabled=closed||!p?.passes;
+ el("reject").disabled=closed||!p;
+ el("diff").textContent=old&&p?"較上版　"+signed(p.cost-old.cost)+" 億日圓，"+signed(p.months-old.months)+" 個月，"+signed(p.votes-old.votes)+" 票":closed?"":"切換條件，公司會重新選線。";
+ el("status").textContent=closed?(rejected?"已拒絕。":"已批准，僅預留資金，尚未施工。"):!p?"請放寬條件或重新開局。":p.passes?"已達雙重門檻，可表決。":"未達門檻，請調整條件。";
+}
+function reset(){r=start();render()}
+el("reset").onclick=reset;
+el("budget").onchange=reset;
+for(const action of ["protect","compensate","approve","reject"]){
+ el(action).onclick=()=>{r.act(action);render()};
+}
+render();
+</script></html>

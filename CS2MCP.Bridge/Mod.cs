@@ -27,6 +27,8 @@ namespace CS2MCP
             // OverlayRenderSystem, so it must submit alongside the game's
             // own overlay renderers, not in ToolUpdate/UIUpdate.
             updateSystem.UpdateAt<PrivateRailwayGhostPreviewSystem>(SystemUpdatePhase.Rendering);
+            // Creates the IMGUI stakeholder-review panel (Ctrl+Shift+P).
+            updateSystem.UpdateAt<PrivateRailwayReviewUISystem>(SystemUpdatePhase.UIUpdate);
         }
 
         public void OnDispose()
